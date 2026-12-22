@@ -208,7 +208,7 @@ run "policy_on_unlisted_parent" {
   variables {
     hierarchy = ["platform", "workloads/prod"]
     policies = [
-      { name = "early", place = "workloads", document = "{\"name\": \"policies/a.b\"}" },
+      { name = "early", place = "workloads", document = "{\"name\": \"policies/a.b\", \"spec\": {\"rules\": [{\"enforce\": true}]}}" },
     ]
   }
 
@@ -233,7 +233,7 @@ run "missing" {
 
   variables {
     policies = [
-      { name = "broken", place = "sandbox", document = "{\"name\": \"policies/a.b\"}" },
+      { name = "broken", place = "sandbox", document = "{\"name\": \"policies/a.b\", \"spec\": {\"rules\": [{\"enforce\": true}]}}" },
     ]
   }
 
@@ -281,7 +281,7 @@ run "name_without_policies" {
 
   variables {
     policies = [
-      { name = "broken", place = "workloads", document = "{\"name\": \"a.b\"}" },
+      { name = "broken", place = "workloads", document = "{\"name\": \"a.b\", \"spec\": {\"rules\": [{\"enforce\": true}]}}" },
     ]
   }
 
@@ -293,7 +293,7 @@ run "name_with_parent" {
 
   variables {
     policies = [
-      { name = "broken", place = "workloads", document = "{\"name\": \"organizations/1/policies/a.b\"}" },
+      { name = "broken", place = "workloads", document = "{\"name\": \"organizations/1/policies/a.b\", \"spec\": {\"rules\": [{\"enforce\": true}]}}" },
     ]
   }
 
@@ -305,7 +305,7 @@ run "unknown_top_field" {
 
   variables {
     policies = [
-      { name = "broken", place = "workloads", document = "{\"name\": \"policies/a.b\", \"rules\": [{\"enforce\": true}]}" },
+      { name = "broken", place = "workloads", document = "{\"name\": \"policies/a.b\", \"spec\": {\"rules\": [{\"enforce\": true}]}, \"rules\": [{\"enforce\": true}]}" },
     ]
   }
 
@@ -521,4 +521,95 @@ run "text_that_looks_like_fields" {
     condition     = google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].condition[0].title == "a \"b\": \\"
     error_message = "a text with quotes must be passed on as it is"
   }
+}
+
+# Every field, on both sides, each with its own value. Google Cloud would not take such a rule; the
+# module's job is to lose nothing of it.
+run "every_field" {
+  command = plan
+
+  variables {
+    policies = [{ name = "all", place = "workloads", document = "{\"name\": \"policies/a.b\", \"spec\": {\"inheritFromParent\": true, \"reset\": false, \"rules\": [{\"enforce\": true, \"allowAll\": false, \"denyAll\": true, \"values\": {\"allowedValues\": [\"a\"], \"deniedValues\": [\"b\"]}, \"condition\": {\"expression\": \"live expression\", \"title\": \"live title\", \"description\": \"live description\", \"location\": \"live location\"}, \"parameters\": {\"side\": 1}}]}, \"dryRunSpec\": {\"inheritFromParent\": false, \"reset\": true, \"rules\": [{\"enforce\": false, \"allowAll\": true, \"denyAll\": false, \"values\": {\"allowedValues\": [\"c\"], \"deniedValues\": [\"d\"]}, \"condition\": {\"expression\": \"trial expression\", \"title\": \"trial title\", \"description\": \"trial description\", \"location\": \"trial location\"}, \"parameters\": {\"side\": 2}}]}}" }]
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].spec[0].inherit_from_parent == true && google_org_policy_policy.this["workloads/a.b"].spec[0].reset == false && length(google_org_policy_policy.this["workloads/a.b"].spec[0].rules) == 1
+    error_message = "spec: inheritFromParent and reset must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].enforce == "TRUE" && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].allow_all == "FALSE" && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].deny_all == "TRUE"
+    error_message = "spec: enforce, allowAll and denyAll must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].values[0].allowed_values == tolist(["a"]) && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].values[0].denied_values == tolist(["b"])
+    error_message = "spec: the allowed and denied values must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].condition[0].expression == "live expression" && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].condition[0].title == "live title" && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].condition[0].description == "live description" && google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].condition[0].location == "live location"
+    error_message = "spec: the whole condition must be passed on"
+  }
+
+  assert {
+    condition     = jsondecode(google_org_policy_policy.this["workloads/a.b"].spec[0].rules[0].parameters).side == 1
+    error_message = "spec: the parameters must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].inherit_from_parent == false && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].reset == true && length(google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules) == 1
+    error_message = "dry_run_spec: inheritFromParent and reset must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].enforce == "FALSE" && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].allow_all == "TRUE" && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].deny_all == "FALSE"
+    error_message = "dry_run_spec: enforce, allowAll and denyAll must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].values[0].allowed_values == tolist(["c"]) && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].values[0].denied_values == tolist(["d"])
+    error_message = "dry_run_spec: the allowed and denied values must be passed on"
+  }
+
+  assert {
+    condition     = google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].condition[0].expression == "trial expression" && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].condition[0].title == "trial title" && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].condition[0].description == "trial description" && google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].condition[0].location == "trial location"
+    error_message = "dry_run_spec: the whole condition must be passed on"
+  }
+
+  assert {
+    condition     = jsondecode(google_org_policy_policy.this["workloads/a.b"].dry_run_spec[0].rules[0].parameters).side == 2
+    error_message = "dry_run_spec: the parameters must be passed on"
+  }
+}
+
+run "no_rules_at_all" {
+  command = plan
+
+  variables {
+    policies = [{ name = "broken", place = "workloads", document = "{\"name\": \"policies/a.b\"}" }]
+  }
+
+  expect_failures = [google_org_policy_policy.this]
+}
+
+run "both_specs_null" {
+  command = plan
+
+  variables {
+    policies = [{ name = "broken", place = "workloads", document = "{\"name\": \"policies/a.b\", \"spec\": null, \"dryRunSpec\": null}" }]
+  }
+
+  expect_failures = [google_org_policy_policy.this]
+}
+
+run "existing_parent_not_a_folder" {
+  command = plan
+
+  variables {
+    starting_point = "existing"
+    org            = { root_id = "organizations/123456789012", billing_id = "000000-000000-000000", parent_id = "organizations/123456789012" }
+  }
+
+  expect_failures = [var.org]
 }

@@ -172,7 +172,12 @@ resource "google_org_policy_policy" "this" {
 
     precondition {
       condition     = length(compact(local.problems[each.value[0]])) == 0
-      error_message = "Policy ${var.policies[each.value[0]].name}: ${join("; ", compact(local.problems[each.value[0]]))}. Nothing is dropped, so correct the document."
+      error_message = "Policy ${var.policies[each.value[0]].name}: ${join("; ", compact(local.problems[each.value[0]]))}. Nothing is dropped, so correct the document: use the API's spelling, such as inheritFromParent, and remove etag and updateTime from an exported policy."
+    }
+
+    precondition {
+      condition     = try(local.documents[each.value[0]].spec != null, false) || try(local.documents[each.value[0]].dryRunSpec != null, false)
+      error_message = "Policy ${var.policies[each.value[0]].name}: the document has neither spec nor dryRunSpec, so it would set no rule."
     }
   }
 }

@@ -6,7 +6,7 @@ organization; teams are not offered it. It applies no guardrails and grants no a
 | Input | Meaning |
 |---|---|
 | `starting_point` | `new` builds under `org.root_id`; `existing` under `org.parent_id`, and nowhere else |
-| `org` | `parent_id` is required for `existing` and ignored for `new` |
+| `org` | `parent_id`, as `folders/<number>`, is required for `existing` and ignored for `new` |
 | `hierarchy` | the folders, as paths such as `workloads/prod` |
 | `policies` | `{name, place, document}`, `document` being the text of the policy's file |
 | `company`, `tags` | not used: folders and organization policies take no labels |
@@ -24,11 +24,21 @@ Output: `place_ids`, path to `folders/<number>`, for the paths listed in `hierar
 
 ### Removing or renaming a place
 
-The plan stops, and nothing changes. A renamed place is a new folder, since folders are known by
-their path, and the projects in the old one would stay there without the company's policies. To
-do it anyway, an operator of the factory takes the old folder, every folder below it and their
-policies out of the foundation's state (`terraform state rm`), applies, moves the projects and
-deletes the old folder by hand. Its policies stay on it until then.
+In 0.1.0 a place can't be renamed or removed through the pipeline. The plan stops, on purpose,
+before any policy is deleted. A route through the pipeline is planned.
+
+Folders are known by their path, so to Terraform a renamed place is one folder removed and another
+added.
+
+- A rename keeps folders, projects and policies if the state addresses of the folder, of everything
+  under it and of their policies are moved to the new path (`terraform state mv`), along with the
+  change in the company spec. Not proven live.
+- A removal needs an exception by the platform owner.
+
+### Changing where the tree sits
+
+Changing `starting_point` or `org.parent_id` later moves the whole tree in place: the top folders
+get the new parent and keep everything under them.
 
 ## Policies
 
@@ -41,7 +51,7 @@ module puts it on the folder of its `place`. It maps these fields, spelled as in
 
 Nothing is dropped. The plan stops, naming the policy, on any other field (`etag`, `updateTime`
 and the spellings of Terraform such as `inherit_from_parent` included), on a value of the wrong
-type, on a field written twice, and on a place that is not in `hierarchy`. Two policies for one
+type, on a field written twice, on a document with neither `spec` nor `dryRunSpec`, and on a place that is not in `hierarchy`. Two policies for one
 constraint at one place stop it too: put their rules in one.
 
 Whether the rules suit the constraint is checked by Google Cloud only, when the policy is applied.

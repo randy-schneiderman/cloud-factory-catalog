@@ -25,6 +25,11 @@ variable "org" {
     condition     = var.starting_point != "existing" || try(length(var.org.parent_id) > 0, false)
     error_message = "With starting_point existing, org.parent_id must be set: nothing is created outside it."
   }
+
+  validation {
+    condition     = var.starting_point != "existing" || var.org.parent_id == null || can(regex("^folders/[0-9]+$", var.org.parent_id))
+    error_message = "With starting_point existing, org.parent_id must be a folder, as folders/<number>."
+  }
 }
 
 variable "hierarchy" {
