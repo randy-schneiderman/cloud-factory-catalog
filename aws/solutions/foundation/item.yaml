@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/foundation
+tier: solution
+version: 0.1.0
+fits: The organization's OUs and the company's own service control policies
+needs_network: false
+uses: []
+outputs: [place_ids]
+settings: {type: object, additionalProperties: false, properties: {}}
