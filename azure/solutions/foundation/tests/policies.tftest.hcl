@@ -41,7 +41,7 @@ override_resource {
 run "policies" {
   variables {
     policies = [
-      { name = "deny-location", place = "workloads/prod", document = "{\"displayName\": \"Deny a location\", \"description\": \"Nothing <here> & there\", \"mode\": \"All\", \"policyType\": \"Custom\", \"metadata\": {\"category\": \"General\"}, \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"westus\", \"allowedValues\": [\"westus\"], \"metadata\": {\"displayName\": \"Where\", \"portalReview\": true}}, \"effect\": {\"type\": \"String\", \"defaultValue\": \"Deny\"}}, \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"[parameters('where')]\"}, \"then\": {\"effect\": \"[parameters('effect')]\"}}}" },
+      { name = "deny-location", place = "workloads/prod", document = "{\"displayName\": \"Deny a location\", \"description\": \"Nothing <here> & there\", \"mode\": \"All\", \"policyType\": \"Custom\", \"version\": \"1.0.0\", \"versions\": [\"1.0.0\"], \"metadata\": {\"category\": \"General\"}, \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"westus\", \"allowedValues\": [\"westus\"], \"metadata\": {\"displayName\": \"Where\", \"portalReview\": true}}, \"effect\": {\"type\": \"String\", \"defaultValue\": \"Deny\"}}, \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"[parameters('where')]\"}, \"then\": {\"effect\": \"[parameters('Effect')]\"}}}" },
       { name = "audit-only", place = "platform", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"Audit\"}}}" },
     ]
   }
@@ -65,7 +65,7 @@ run "policies" {
   }
 
   assert {
-    condition     = jsondecode(azurerm_policy_definition.this["deny-location"].policy_rule) == jsondecode("{\"if\": {\"field\": \"location\", \"equals\": \"[parameters('where')]\"}, \"then\": {\"effect\": \"[parameters('effect')]\"}}")
+    condition     = jsondecode(azurerm_policy_definition.this["deny-location"].policy_rule) == jsondecode("{\"if\": {\"field\": \"location\", \"equals\": \"[parameters('where')]\"}, \"then\": {\"effect\": \"[parameters('Effect')]\"}}")
     error_message = "the rule is the document's"
   }
 
@@ -95,8 +95,8 @@ run "policies" {
   }
 
   assert {
-    condition     = azurerm_policy_definition.this["deny-location"].name == "deny-location" && azurerm_management_group_policy_assignment.this["deny-location"].name == "deny-location"
-    error_message = "a name that fits is used as it is"
+    condition     = azurerm_policy_definition.this["deny-location"].name == "deny-location-e70745" && azurerm_management_group_policy_assignment.this["deny-location"].name == "deny-location-e70745" && azurerm_policy_definition.this["audit-only"].name == "audit-only-571038" && azurerm_management_group_policy_assignment.this["audit-only"].name == "audit-only-571038"
+    error_message = "a name is the policy's and a hash of its place and parameters, cut to what Azure takes"
   }
 
   assert {
@@ -125,6 +125,74 @@ run "long_names" {
   assert {
     condition     = alltrue([for d in azurerm_policy_definition.this : length(d.name) <= 64]) && length(distinct([for d in azurerm_policy_definition.this : d.name])) == 4
     error_message = "definition names are at most 64 characters and stay apart"
+  }
+}
+
+# A change that Azure makes in place keeps the name.
+run "edited_keeps_its_name" {
+  command = plan
+
+  variables {
+    policies = [{ name = "p", place = "workloads/prod", document = "{\"mode\": \"All\", \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"a\"}, \"other\": {\"type\": \"String\", \"defaultValue\": \"a\"}}, \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"y\"}, \"then\": {\"effect\": \"audit\"}}, \"displayName\": \"Other\", \"metadata\": {\"category\": \"c\"}}" }]
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["p"].name == "p-1317b9" && azurerm_management_group_policy_assignment.this["p"].name == "p-1317b9"
+    error_message = "got ${azurerm_policy_definition.this["p"].name}"
+  }
+}
+
+# What replaces the definition, or Azure refuses to change, gives it a new name, so that the new
+# one can be made before the old one goes.
+run "another_place_another_name" {
+  command = plan
+
+  variables {
+    policies = [{ name = "p", place = "platform", document = "{\"mode\": \"Indexed\", \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"a\"}, \"other\": {\"type\": \"String\", \"defaultValue\": \"a\"}}, \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"deny\"}}}" }]
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["p"].name == "p-874a20" && azurerm_management_group_policy_assignment.this["p"].name == "p-874a20"
+    error_message = "got ${azurerm_policy_definition.this["p"].name}"
+  }
+}
+
+run "parameter_removed_another_name" {
+  command = plan
+
+  variables {
+    policies = [{ name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"a\"}}, \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"deny\"}}}" }]
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["p"].name == "p-7da25d" && azurerm_management_group_policy_assignment.this["p"].name == "p-7da25d"
+    error_message = "got ${azurerm_policy_definition.this["p"].name}"
+  }
+}
+
+run "parameter_renamed_another_name" {
+  command = plan
+
+  variables {
+    policies = [{ name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"a\"}, \"else\": {\"type\": \"String\", \"defaultValue\": \"a\"}}, \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"deny\"}}}" }]
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["p"].name == "p-8b1e12" && azurerm_management_group_policy_assignment.this["p"].name == "p-8b1e12"
+    error_message = "got ${azurerm_policy_definition.this["p"].name}"
+  }
+}
+
+run "parameter_retyped_another_name" {
+  command = plan
+
+  variables {
+    policies = [{ name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"parameters\": {\"where\": {\"type\": \"String\", \"defaultValue\": \"a\"}, \"other\": {\"type\": \"Integer\", \"defaultValue\": 1}}, \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"deny\"}}}" }]
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.this["p"].name == "p-c08c8e" && azurerm_management_group_policy_assignment.this["p"].name == "p-c08c8e"
+    error_message = "got ${azurerm_policy_definition.this["p"].name}"
   }
 }
 
@@ -204,7 +272,7 @@ run "unknown_field" {
 
   variables {
     policies = [
-      { name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}, \"version\": \"1.0.0\"}" },
+      { name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}, \"id\": \"x\"}" },
     ]
   }
 
@@ -384,7 +452,7 @@ run "effect_parameter_missing" {
 
   variables {
     policies = [
-      { name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"[parameters('effect')]\"}}}" },
+      { name = "p", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"type\", \"equals\": \"x\"}, \"then\": {\"effect\": \"[parameters('Effect')]\"}}}" },
     ]
   }
 
@@ -409,7 +477,7 @@ run "shortened_name_taken" {
   variables {
     policies = [
       { name = "deny-public-network-access-on-every-storage-account", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}" },
-      { name = "deny-public-netwo-efe1f8", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}" },
+      { name = "deny-public-netwo", place = "workloads/prod", document = "{\"mode\": \"Indexed\", \"parameters\": {\"n27185252\": {\"type\": \"String\", \"defaultValue\": \"a\"}}, \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}" },
     ]
   }
 

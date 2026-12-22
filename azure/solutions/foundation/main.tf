@@ -13,8 +13,12 @@ locals {
 }
 
 # A place removed or renamed in the company spec stops the plan (prevent_destroy), before any
-# policy on it is removed. subscription_ids is left to `account`, which places subscriptions:
-# without ignore_changes a later apply could move them out again.
+# policy on it is removed.
+#
+# Which subscriptions are in a group is `account`'s business. Unset, subscription_ids already keeps
+# what the group holds, and ignore_changes only keeps Terraform from planning a change to it. It does
+# not protect placements: when a group is updated, as for a new parent, the provider works from the
+# list read at plan time. So no `account` run may come between the plan and the apply of a move.
 resource "azurerm_management_group" "level1" {
   for_each = toset([for path in local.paths : path if length(split("/", path)) == 1])
 
