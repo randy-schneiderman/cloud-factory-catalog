@@ -90,6 +90,96 @@ def test_terraform_comes_from_the_variable_or_the_path(tmp_path, monkeypatch):
     assert harness.terraform_binary() == "/opt/terraform"
 
 
+def test_only_init_can_read_stored_logins(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".aws").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("TF_CLI_CONFIG_FILE", str(home / "terraform.rc"))
+    program = tmp_path / "terraform"
+    program.write_text('#!/bin/sh\necho "$HOME,$(ls -A "$HOME"),$TF_CLI_CONFIG_FILE"\n')
+    program.chmod(0o755)
+    monkeypatch.setenv("TERRAFORM", str(program))
+
+    def seen(command, **options):
+        done = harness.run_terraform(tmp_path, tmp_path / "data", command, **options)
+        return done.stdout.strip().split(",")
+
+    assert seen("init", online=True) == [str(home), ".aws", str(home / "terraform.rc")]
+    other_home, files, config = seen("test")
+    assert other_home != str(home)
+    assert (files, config) == ("", "")
+
+
+# ---- names that clash when an item is used twice ----
+
+def planned(address: str, unknown=(), **after) -> dict:
+    """One resource of a plan, as Terraform's JSON has it."""
+    return {"address": address, "mode": "managed", "type": address.split(".")[2],
+            "provider_name": "p",
+            "change": {"after": after, "after_unknown": dict.fromkeys(unknown, True)}}
+
+
+def clashes(tmp_path, resource: str, one: dict, two: dict, names: str = "") -> list[str]:
+    """What the check says of a resource with the settings `one` in one use and `two` in another.
+    `ref` is a setting that must be given, `id` one that the provider computes."""
+    (tmp_path / "aws").mkdir()
+    if names:
+        (tmp_path / "aws" / "names.yaml").write_text(names)
+    block = {"attributes": {"ref": {"required": True}, "id": {"computed": True}}}
+    plan = {"resource_changes": [planned(f"module.one.{resource}.this", **one),
+                                 planned(f"module.two.{resource}.this", **two)],
+            "provider_schemas": {"p": {"resource_schemas": {resource: {"block": block}}}}}
+    return harness.repeated_names(plan, "aws", tmp_path)
+
+
+@pytest.mark.parametrize("setting", (
+    "name", "bucket", "role_id", "workload_identity_pool_id", "final_snapshot_identifier",
+    "family", "cluster_identifier", "function_name", "custom_subdomain_name"))
+def test_a_shared_name_is_a_clash(tmp_path, setting):
+    assert clashes(tmp_path, "a_thing", {setting: "x", "tier": 1}, {setting: "x", "tier": 2}) == [
+        f"{setting} x: module.one.a_thing.this, module.two.a_thing.this"]
+
+
+def test_the_same_settings_are_a_clash(tmp_path):
+    same = {"key": "app", "value": "orders", "unknown": ["id"]}
+    assert clashes(tmp_path, "a_thing", same, same) == [
+        "the same settings: module.one.a_thing.this, module.two.a_thing.this"]
+
+
+def test_a_named_policy_is_checked(tmp_path):
+    same = {"name": "x"}
+    assert len(clashes(tmp_path, "aws_iam_policy", same, same)) == 1
+
+
+@pytest.mark.parametrize("resource,settings", (
+    ("google_project_iam_member", {"role": "roles/viewer"}),
+    ("google_storage_bucket_iam_binding", {"bucket": "x"}),
+    ("google_project_iam_policy", {"project": "x"}),
+    ("google_project_service", {"service": "run.googleapis.com"}),
+    ("time_sleep", {"create_duration": "60s"}),
+    ("random_id", {"byte_length": 4}),
+    # The settings may differ in the one that is not known yet.
+    ("a_thing", {"rule": "all", "unknown": ["ref"]}),
+    # Here `family` is the kind of database.
+    ("aws_db_parameter_group", {"family": "postgres17", "unknown": ["ref"]}),
+))
+def test_harmless_repeats_are_no_clash(tmp_path, resource, settings):
+    assert clashes(tmp_path, resource, settings, settings) == []
+
+
+def test_a_cloud_can_widen_and_narrow_the_check(tmp_path):
+    names = "nested: { a_database: the server }\nalso: [label]\n"
+    assert clashes(tmp_path, "a_database", {"name": "app"}, {"name": "app"}, names) == []
+    shutil.rmtree(tmp_path / "aws")
+    assert clashes(tmp_path, "a_thing", {"label": "x", "tier": 1}, {"label": "x", "tier": 2},
+                   names) == ["label x: module.one.a_thing.this, module.two.a_thing.this"]
+
+
+def test_a_misspelled_list_of_names_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="aws/names.yaml: nestd"):
+        clashes(tmp_path, "a_thing", {}, {}, "nestd: {}\n")
+
+
 # ---- run_item ----
 
 def test_run_item_accepts_the_sample():
@@ -185,13 +275,25 @@ def run_chain_tests(catalog: Path, *args) -> subprocess.CompletedProcess:
         cwd=catalog, env=env, capture_output=True, text=True)
 
 
-@pytest.mark.parametrize("cloud", CLOUDS)
+def clouds_on_stubs(catalog: Path = harness.CATALOG) -> list[str]:
+    """The clouds whose chain does not run on real items yet."""
+    real = {cloud for cloud, _ in harness.available_chains(catalog)}
+    return [cloud for cloud in CLOUDS if cloud not in real]
+
+
+def test_a_cloud_with_a_real_boundary_needs_no_stubs(tmp_path):
+    stubs.write_catalog(tmp_path, ["aws"])
+    assert clouds_on_stubs(tmp_path) == ["azure", "gcp"]
+
+
+@pytest.mark.parametrize("cloud", clouds_on_stubs())
 def test_a_cloud_joins_without_an_edit(cloud, stub_runs):
     done = stub_runs[cloud].result()
     assert done.returncode == 0, done.stdout + done.stderr
     expected = [f"test_chain[{cloud}-new]",
                 f"test_example_runs_from_the_handoff[{cloud}-api-postgres]",
-                f"test_same_item_twice[{cloud}]", f"test_roots_are_deterministic[{cloud}]",
+                f"test_same_item_twice[{cloud}-api-postgres]",
+                f"test_roots_are_deterministic[{cloud}]",
                 "test_catalog_check"]
     if cloud == "azure":
         expected.append("test_chain_with_a_supplied_subscription[azure]")
@@ -203,13 +305,30 @@ def test_a_cloud_joins_without_an_edit(cloud, stub_runs):
 
 
 def test_the_chain_tests_find_faults(stub_runs):
-    """An item that ignores `name` and has an output that is always null."""
+    """An item that ignores `name`, has clashes no name shows and an output that is always null."""
     done = stub_runs["faulty"].result()
     assert done.returncode == 1, done.stdout + done.stderr
     assert "2 failed" in done.stdout
-    assert ("fixed: module.one.google_service_account.this, "
-            "module.two.google_service_account.this") in done.stdout
     assert "assert ['url'] == []" in done.stdout
+    assert "gcp/names.yaml" in done.stdout
+    both = "module.one.{0}.this, module.two.{0}.this"
+    for problem in ("account_id acme-orders-dev-fixed: " + both.format("google_service_account"),
+                    "role_id ordersReader: " + both.format("google_project_iam_custom_role"),
+                    "the same settings: " + both.format("google_compute_project_metadata_item")):
+        assert problem in done.stdout
+    for harmless in ("google_project_service", "google_project_iam_member"):
+        assert harmless not in done.stdout
+
+
+def test_the_chain_tests_want_an_admin_role_on_aws(stub_runs):
+    done = stub_runs["no-admin-role"].result()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "1 failed" in done.stdout
+    assert "assert ('admin_role' in {" in done.stdout
+
+
+_RUN_OF = {"test_the_chain_tests_find_faults": "faulty",
+           "test_the_chain_tests_want_an_admin_role_on_aws": "no-admin-role"}
 
 
 @pytest.fixture(scope="module")
@@ -219,7 +338,10 @@ def stub_runs(request, tmp_path_factory):
     def run(name, cloud, *args):
         catalog = stubs.write_catalog(tmp_path_factory.mktemp(name), [cloud])
         if name == "faulty":
-            stubs.write_api(catalog, cloud, resource_name="fixed", outputs={"url": None})
+            stubs.write_api(catalog, cloud, resource_name="fixed", outputs={"url": None},
+                            more=stubs.CLASHES)
+        if name == "no-admin-role":
+            stubs.write_account(catalog, cloud, admin_role=None)
         if name == "gcp":
             # The stubs have no Terraform tests of their own, so add an item that has.
             stubs.write_item(catalog, "gcp/modules/sample", (), {"email": None})
@@ -231,8 +353,9 @@ def stub_runs(request, tmp_path_factory):
     runs = {"azure": ("azure", "-k", "not existing"),
             "aws": ("aws", "-k", "not existing"),
             "gcp": ("gcp", "tests/test_items.py::test_item[gcp/modules/sample]"),
-            "faulty": ("gcp", "-k", "example or twice")}
-    needed = {item.callspec.params["cloud"] if hasattr(item, "callspec") else "faulty"
+            "faulty": ("gcp", "-k", "example or twice"),
+            "no-admin-role": ("aws", "-k", "aws-new")}
+    needed = {_RUN_OF.get(item.name) or item.callspec.params["cloud"]
               for item in request.session.items if "stub_runs" in item.fixturenames}
     with ThreadPoolExecutor() as pool:
         yield {name: run(name, *runs[name]) for name in runs if name in needed}

@@ -134,7 +134,6 @@ class TerraformError(Exception):
 # Settings of the machine that must not reach Terraform: credentials, and anything that changes
 # what a command does.
 _NOT_PASSED_ON = ("AWS_", "ARM_", "AZURE_", "GOOGLE_", "GCLOUD_", "CLOUDSDK_", "TF_")
-_TERRAFORM_SETTINGS = ("TF_PLUGIN_CACHE_DIR", "TF_CLI_CONFIG_FILE")
 _PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 _NOWHERE = "http://127.0.0.1:9"  # nothing listens here
 # Callers may start as much as they like at once; this many Terraform processes really run.
@@ -151,9 +150,11 @@ def terraform_binary() -> str:
 
 
 def terraform_environment(online: bool) -> dict[str, str]:
-    """The environment of a Terraform command: no credentials and, unless `online`, no network."""
+    """The environment of a Terraform command: no credentials and, unless `online`, no network
+    and no settings file, which may hold a login."""
+    kept = ("TF_PLUGIN_CACHE_DIR", *(["TF_CLI_CONFIG_FILE"] if online else []))
     env = {key: value for key, value in os.environ.items()
-           if key in _TERRAFORM_SETTINGS or not key.startswith(_NOT_PASSED_ON)}
+           if key in kept or not key.startswith(_NOT_PASSED_ON)}
     env.setdefault("TF_PLUGIN_CACHE_DIR", str(CATALOG / ".terraform-cache"))
     env.update(TF_IN_AUTOMATION="1", CHECKPOINT_DISABLE="1",
                # Without this the cache is ignored where there is no lock file.
@@ -165,9 +166,13 @@ def terraform_environment(online: bool) -> dict[str, str]:
     return env
 
 
-def _terraform(cwd: Path, data_dir: Path, *args: str, online: bool = False):
+def run_terraform(cwd: Path, data_dir: Path, *args: str, online: bool = False):
+    """Run one command. Unless `online`, its home is an empty folder, so it finds no login that a
+    cloud's own command line stored."""
     env = {**terraform_environment(online), "TF_DATA_DIR": str(data_dir)}
-    with _SLOTS:
+    with _SLOTS, tempfile.TemporaryDirectory() as empty:
+        if not online:
+            env["HOME"] = empty
         return subprocess.run([terraform_binary(), *args], cwd=cwd, env=env,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
@@ -205,15 +210,15 @@ def _cache_lock():
 
 def _init(cwd: Path, data_dir: Path) -> None:
     with _cache_lock():
-        _messages(_terraform(cwd, data_dir, "init", "-backend=false", "-input=false", "-json",
-                             online=True))
+        _messages(run_terraform(cwd, data_dir, "init", "-backend=false", "-input=false", "-json",
+                                online=True))
 
 
 def run_item(folder: Path) -> None:
     """Check one item the way its author does: format, `init`, `validate` and its own tests."""
     lock_file = folder / ".terraform.lock.hcl"
     with tempfile.TemporaryDirectory() as data:
-        done = _terraform(folder, Path(data), "fmt", "-check", "-recursive", "-no-color")
+        done = run_terraform(folder, Path(data), "fmt", "-check", "-recursive", "-no-color")
         if done.returncode:
             raise TerraformError([f"{file}: is not formatted; run terraform fmt"
                                   for file in done.stdout.splitlines()] or [done.stderr.strip()])
@@ -221,9 +226,9 @@ def run_item(folder: Path) -> None:
         lock_file.unlink(missing_ok=True)
         try:
             _init(folder, Path(data))
-            done = _terraform(folder, Path(data), "validate", "-json")
+            done = run_terraform(folder, Path(data), "validate", "-json")
             _raise_if_failed(done, json.loads(done.stdout)["diagnostics"])
-            messages = _messages(_terraform(folder, Path(data), "test", "-json"))
+            messages = _messages(run_terraform(folder, Path(data), "test", "-json"))
         finally:
             lock_file.unlink(missing_ok=True)
     if not any(m.get("test_summary", {}).get("passed") for m in messages):
@@ -272,7 +277,7 @@ def _apply(root: dict, cloud: str, workdir: Path, catalog: Path) -> tuple[dict, 
 
     data_dir = workdir / ".terraform"
     _init(workdir, data_dir)
-    messages = _messages(_terraform(workdir, data_dir, "test", "-json", "-verbose"))
+    messages = _messages(run_terraform(workdir, data_dir, "test", "-json", "-verbose"))
     plan = next(m["test_plan"] for m in messages if m["type"] == "test_plan")
     state = next(m["test_state"] for m in messages if m["type"] == "test_state")
     return {name: output["value"] for name, output in state.get("outputs", {}).items()}, plan
@@ -287,30 +292,84 @@ def run_root(root: dict, cloud: str, workdir: Path, catalog: Path = CATALOG) -> 
     return _apply(root, cloud, workdir, catalog)[0]
 
 
-# Settings that hold a resource's own name. Of these, only values written in the configuration
-# count: a simulated provider gives every resource of one type the same made-up values.
+# ---- names that clash ----
+
+# Settings that hold a resource's own name. A cloud adds its own under `also` in its names.yaml.
 _NAME_SETTINGS = ("name", "bucket", "identifier", "service_name", "account_id", "secret_id",
-                  "dataset_id", "repository_id")
+                  "dataset_id", "repository_id", "role_id", "workload_identity_pool_id",
+                  "final_snapshot_identifier", "family", "cluster_identifier", "function_name",
+                  "custom_subdomain_name")
+# Types that two uses may well repeat. A grant on gcp has no name; aws_iam_policy has, and is not
+# one of these.
+_MAY_REPEAT = re.compile(r"(time|random)_.*|google_project_service"
+                         r"|google_.*_iam_(member|binding|policy)")
 
 
-def _repeated_names(plan: dict, cloud: str, catalog: Path) -> list[str]:
-    """Names that two resources of one type share, each with the resources that have it.
+def _name_rules(cloud: str, catalog: Path) -> tuple[set[str], tuple[str, ...]]:
+    """From `<cloud>/names.yaml`: the types to skip, and the settings to compare."""
+    file = catalog / cloud / "names.yaml"
+    rules = load_yaml(file) if file.is_file() else {}
+    unknown = set(rules) - {"nested", "also"}
+    if unknown:
+        raise ValueError(f"{cloud}/names.yaml: {', '.join(sorted(unknown))}: is not known; use "
+                         "only nested and also")
+    return set(rules.get("nested", {})), (*_NAME_SETTINGS, *rules.get("also", []))
 
-    Types listed in `<cloud>/nested_names.yaml` are skipped.
+
+def _waits_for_an_argument(unknown, block: dict) -> bool:
+    """Whether something the module gives this resource is known only once applied, such as the
+    ID of the resource it belongs to. What the provider computes does not count."""
+    if isinstance(unknown, list):
+        return any(_waits_for_an_argument(entry, block) for entry in unknown)
+    if not isinstance(unknown, dict):
+        return bool(unknown)
+    for name, value in unknown.items():
+        inner = block.get("block_types", {}).get(name)
+        if inner is not None:
+            if _waits_for_an_argument(value, inner["block"]):
+                return True
+        elif not block["attributes"][name].get("computed") and _any_true(value):
+            return True
+    return False
+
+
+def _any_true(value) -> bool:
+    if isinstance(value, (dict, list)):
+        return any(map(_any_true, value.values() if isinstance(value, dict) else value))
+    return bool(value)
+
+
+def repeated_names(plan: dict, cloud: str, catalog: Path = CATALOG) -> list[str]:
+    """What would clash in a plan that uses one item more than once, with the resources it is
+    about: a name that resources of one type share, and resources that are the same in two uses.
+
+    Only what is known at plan time can be compared.
     """
-    file = catalog / cloud / "nested_names.yaml"
-    nested = load_yaml(file) if file.is_file() else {}
-    found = {}
+    nested, settings = _name_rules(cloud, catalog)
+    names, same = {}, {}
     for resource in plan.get("resource_changes", []):
-        if resource["mode"] != "managed" or resource["type"] in nested:
+        kind, address = resource["type"], resource["address"]
+        if resource["mode"] != "managed" or kind in nested or _MAY_REPEAT.fullmatch(kind):
             continue
-        for setting in _NAME_SETTINGS:
-            value = resource["change"]["after"].get(setting)  # absent if known only later
+        change = resource["change"]
+        for setting in settings:
+            value = change["after"].get(setting)  # absent if known only later
+            if setting == "family" and kind.endswith("_parameter_group"):
+                continue  # there it is the kind of database
             if isinstance(value, str):
-                found.setdefault((resource["type"], setting, value), []).append(
-                    resource["address"])
-    return [f"{value}: {', '.join(addresses)}"
-            for (_, _, value), addresses in found.items() if len(addresses) > 1]
+                names.setdefault((kind, setting, value), []).append(address)
+        schema = plan["provider_schemas"][resource["provider_name"]]["resource_schemas"][kind]
+        if not _waits_for_an_argument(change["after_unknown"], schema["block"]):
+            # `module.<use>.` differs between two uses; the rest of the address does not.
+            inside = address.split(".", 2)[2]
+            values = json.dumps(change["after"], sort_keys=True)
+            same.setdefault((inside, values), []).append(address)
+    problems = [f"{setting} {value}: {', '.join(addresses)}"
+                for (_, setting, value), addresses in names.items() if len(addresses) > 1]
+    named = {address for addresses in names.values() if len(addresses) > 1
+             for address in addresses}
+    return problems + [f"the same settings: {', '.join(addresses)}" for addresses in same.values()
+                       if len(addresses) > 1 and not named.issuperset(addresses)]
 
 
 # ---- the company the chain runs for ----
@@ -482,7 +541,7 @@ class Chain:
             for name, outputs in self._outputs_of(uses).items()}
         workdir = Path(tempfile.mkdtemp(prefix="app-", dir=self.workdir))
         outputs, plan = _apply(root, self.company["cloud"], workdir, self.catalog)
-        return AppRun(outputs, _repeated_names(plan, self.company["cloud"], self.catalog))
+        return AppRun(outputs, repeated_names(plan, self.company["cloud"], self.catalog))
 
     def _outputs_of(self, uses):
         found = {}

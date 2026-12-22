@@ -60,6 +60,18 @@ def example_runs(request, _pool, chain):
 
 
 @pytest.fixture(scope="session")
+def twice_runs(request, _pool, chain):
+    """Each selected item used twice in one app, as `{(cloud, item): Future}`. The uses, and the
+    items' own setting `name`, are `one` and `two`."""
+    def run(cloud, item):
+        return chain(cloud, "new").run_app(
+            [harness.example_use(cloud, item, name, name=name) for name in ("one", "two")])
+
+    return {(params["cloud"], params["item"]): _pool.submit(run, params["cloud"], params["item"])
+            for params in _selected(request, "test_same_item_twice")}
+
+
+@pytest.fixture(scope="session")
 def item_runs(request, _pool):
     """The run of each selected item, as `{folder: Future}`."""
     return {params["folder"]: _pool.submit(harness.run_item, harness.CATALOG / params["folder"])

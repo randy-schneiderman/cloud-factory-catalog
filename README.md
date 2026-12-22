@@ -33,13 +33,19 @@ You need:
   `CLOUD_FACTORY_SRC`
 - access to `registry.terraform.io`, to fetch the providers
 
-No cloud account is needed, and no credentials are passed to Terraform.
+No cloud account is needed. No cloud's environment variables reach Terraform. Only `terraform init`
+uses the network and sees your home folder, for your Terraform settings. Every other command gets
+an empty home folder, so it cannot read a stored login.
 
 ```sh
-python3 -m pytest -q                              # everything
-python3 -m pytest -q -k aws                       # one cloud
-python3 -m pytest -q tests/test_items.py -k names # one item on every cloud that has it
+# every day: one cloud, or one item with -k <name>
+python3 -m pytest -q tests/test_items.py tests/test_chain.py -k aws
+
+# before a merge: everything
+python3 -m pytest -q
 ```
+
+The second also tests the harness, which takes a minute or two.
 
 Providers are kept in `TF_PLUGIN_CACHE_DIR` if it is set, or else in `.terraform-cache/`, which
 git ignores. `terraform init` runs one at a time, also when two test runs share a cache.
@@ -48,7 +54,7 @@ git ignores. `terraform init` runs one at a time, also when two test runs share 
 |---|---|
 | `test_items.py` | each item's format check, `validate` and own tests; the factory's check of every `item.yaml` |
 | `test_chain.py` | foundation, account, boundary, handoff and app in order, each fed by the one before |
-| `test_harness.py` | the harness itself, on `sample_item/` and on small stand-in items from `stubs.py` |
+| `test_harness.py` | the harness itself, on `sample_item/` and on small stand-in items from `stubs.py`. The stand-ins of a cloud are skipped once it has its own `boundary` |
 
 ## Add an item
 
@@ -76,7 +82,7 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
    ```
 
    Without the second one, a `time_sleep` really waits.
-3. Run `python3 -m pytest -q -k <name>`.
+3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py -k <name>`.
 
 Repeat every rule of a setting in `item.yaml` as a `validation` of the variable. A value that
 comes from another item's output is unknown when the factory checks the spec.
@@ -86,21 +92,62 @@ comes from another item's output is unknown when the factory checks the spec.
 | File | Holds |
 |---|---|
 | `<cloud>/mocks/<provider>.tfmock.hcl` | realistic values for what the provider computes: valid IDs, ARNs and emails. Anything not listed is random text |
-| `<cloud>/nested_names.yaml` | optional. Resource types whose name only has to be unique inside another resource, each with a word on what that is |
+| `<cloud>/names.yaml` | optional. Adjusts the check for names that clash, [below](#names-that-clash) |
 
 The chain tests of a cloud start once it has a `boundary` item. They then need `foundation` and
-`account` too. Each other solution or blueprint joins with its `item.yaml`.
+`account` too. Each other solution or blueprint joins with its `item.yaml`. An item folder without
+an `item.yaml` stops the chain of its whole cloud, so write that file first.
 
 - The test company is `acme` and its boundary `acme-orders-dev`. Its answers are in
   `tests/harness.py`.
 - On azure the network is in subscription `33333333-3333-3333-3333-333333333333`, so the mocks
-  must give a new subscription that ID.
-- One test uses `api-postgres` twice, named `one` and `two`, and fails if two resources of one type
-  get the same name. A database inside each server may be called the same: list its type in
-  `nested_names.yaml`, such as
-  `azurerm_postgresql_flexible_server_database: the server`.
-- Python tests for one cloud go in a new file, `tests/test_<cloud>.py`. The fixtures `chain` and
-  `company_for` are there to use.
+  must give a new subscription that ID. The chain also runs with that subscription supplied by a
+  person, as `existing_id`: `test_chain_with_a_supplied_subscription`.
+- `admin_role` must hold the account's ID on aws, and be null on azure and gcp.
+
+Python tests for one cloud go in a new file, `tests/test_<cloud>.py`. The fixtures `company_for` and
+`chain` are there to use:
+
+```python
+def test_two_apis(chain):
+    c = chain("aws", "new")  # chain(cloud, starting_point, existing_id=None)
+    uses = [{"solution": "aws/api-postgres", "name": name, "no_blueprint_fits": "a test",
+             "settings": {"name": name, "image": "registry.example.com/orders:1"}}
+            for name in ("one", "two")]
+    outputs = c.app(uses)  # {use name: {output: value}}
+    assert outputs["one"]["url"]
+```
+
+`c.company`, `c.foundation`, `c.account`, `c.boundary` and `c.handoff` hold what each step gave.
+Terraform keeps no output that is null, so a null one is missing from the three in the middle.
+
+### Names that clash
+
+Each solution and blueprint for teams is used twice in one boundary, with the setting `name` set to
+`one` and `two`. The test fails when:
+
+- two resources of one type have the same name. These settings count as names: `name`, `bucket`,
+  `identifier`, `service_name`, `account_id`, `secret_id`, `dataset_id`, `repository_id`,
+  `role_id`, `workload_identity_pool_id`, `final_snapshot_identifier`, `family` (not of a
+  parameter group), `cluster_identifier`, `function_name` and `custom_subdomain_name`
+- a resource has exactly the same settings in both uses
+
+Not checked:
+
+- a name that is not known at plan time, such as one built from another resource's ID
+- the settings of a resource that waits for such a value, though its name still is
+- `time_*`, `random_*`, `google_project_service` and gcp's `google_*_iam_member`, `_binding` and
+  `_policy`, which two uses may repeat
+
+`<cloud>/names.yaml` adjusts this:
+
+```yaml
+# Types to skip, because the name only has to be unique inside another resource, and which one.
+nested:
+  azurerm_postgresql_flexible_server_database: the server
+# More settings that hold a name.
+also: [workspace_name]
+```
 
 ## Release an item
 

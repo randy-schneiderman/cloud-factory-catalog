@@ -15,6 +15,9 @@ def test_chain(cloud, start, chain):
     c = chain(cloud, start)
     assert set(c.foundation["place_ids"]) == set(c.company["hierarchy"])
     assert set(c.account["enforced_by"]) == set(c.company["guardrails"])
+    # Only aws has a role to sign in with. Terraform keeps no output that is null.
+    assert ("admin_role" in c.account) == (cloud == "aws")
+    assert cloud != "aws" or f"::{c.account['cloud_id']}:" in c.account["admin_role"]
     assert c.handoff["schema"] == "handoff/v1"
 
 
@@ -36,14 +39,14 @@ def test_example_runs_from_the_handoff(cloud, item, example_runs):
     assert [name for name, value in outputs.items() if value is None] == []
 
 
-@pytest.mark.parametrize("cloud", [cloud for cloud, item in available_examples()
-                                   if item == "api-postgres"])
-def test_same_item_twice(cloud, chain):
-    c = chain(cloud, "new")
-    uses = [example_use(cloud, "api-postgres", name, name=name) for name in ("one", "two")]
-    run = c.run_app(uses)
+@pytest.mark.parametrize("cloud,item", available_examples())
+def test_same_item_twice(cloud, item, twice_runs):
+    run = twice_runs[cloud, item].result()
     assert set(run.outputs) == {"one", "two"}
-    assert run.repeated_names == []
+    assert not run.repeated_names, "\n".join([
+        "two uses of this item clash:", *run.repeated_names,
+        "Give each resource a name with the setting `name` in it. If a name only has to be unique "
+        f"inside another resource, list its type in {cloud}/names.yaml."])
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)

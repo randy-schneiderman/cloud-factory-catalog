@@ -77,7 +77,18 @@ _APPS = {
     "gcp": {
         "google_service_account": {"this": {"account_id": "${local.name}"}}},
 }
-_NESTED = {"aws": {"aws_iam_role_policy": "the role in `role`"}}
+_NAMES = {"aws": {"nested": {"aws_iam_role_policy": "the role in `role`"}}}
+# On gcp, clashes that no name shows: a role ID and a setting that both uses write. The other two
+# are the same in both uses and harmless.
+CLASHES = {
+    "google_project_iam_custom_role": {"this": {
+        "role_id": "ordersReader", "title": "${local.name}",
+        "permissions": ["storage.buckets.get"]}},
+    "google_compute_project_metadata_item": {"this": {"key": "app", "value": "orders"}},
+    "google_project_service": {"this": {"service": "run.googleapis.com"}},
+    "google_project_iam_member": {"this": {
+        "project": "acme-orders-dev", "role": "roles/viewer", "member": "group:a@acme.example"}},
+}
 
 
 def write_item(catalog: Path, path: str, inputs, outputs: dict, *, settings: dict | None = None,
@@ -112,23 +123,28 @@ def write_catalog(catalog: Path, clouds=("azure", "aws", "gcp")) -> Path:
         lines = "".join(f"    {key} = {json.dumps(value)}\n" for key, value in values.items())
         (mocks / f"{cloud}.tfmock.hcl").write_text(
             f'mock_resource "{resource}" {{\n  defaults = {{\n{lines}  }}\n}}\n')
-        if cloud in _NESTED:
-            (catalog / cloud / "nested_names.yaml").write_text(dump_yaml(_NESTED[cloud]))
-
-        account = dict(_ACCOUNTS[cloud])
+        if cloud in _NAMES:
+            (catalog / cloud / "names.yaml").write_text(dump_yaml(_NAMES[cloud]))
         write_item(catalog, f"{cloud}/solutions/foundation", _FOUNDATION,
                    {"place_ids": '${{for place in var.hierarchy : place => "id-${place}"}}'})
-        write_item(catalog, f"{cloud}/solutions/account", _ACCOUNT,
-                   {"cloud_id": account["cloud_id"], "admin_role": account["admin_role"],
-                    "enforced_by": _ALL_BY_CLOUD}, resource=account["resource"])
+        write_account(catalog, cloud, _ACCOUNTS[cloud]["admin_role"])
         write_item(catalog, f"{cloud}/solutions/boundary", _BOUNDARY, _BOUNDARIES[cloud])
         write_api(catalog, cloud)
     return catalog
 
 
+def write_account(catalog: Path, cloud: str, admin_role: str | None) -> None:
+    """Write the stub `account`, in place of one that is there."""
+    path = f"{cloud}/solutions/account"
+    shutil.rmtree(catalog / path, ignore_errors=True)
+    write_item(catalog, path, _ACCOUNT,
+               {"cloud_id": _ACCOUNTS[cloud]["cloud_id"], "admin_role": admin_role,
+                "enforced_by": _ALL_BY_CLOUD}, resource=_ACCOUNTS[cloud]["resource"])
+
+
 def write_api(catalog: Path, cloud: str, resource_name: str = "${var.name}",
-              outputs: dict | None = None) -> None:
-    """Write the stub `api-postgres`, in place of one that is there."""
+              outputs: dict | None = None, more: dict | None = None) -> None:
+    """Write the stub `api-postgres`, in place of one that is there. `more` are resources to add."""
     path = f"{cloud}/solutions/api-postgres"
     shutil.rmtree(catalog / path, ignore_errors=True)
     write_item(
@@ -139,4 +155,4 @@ def write_api(catalog: Path, cloud: str, resource_name: str = "${var.name}",
                   "name": {"type": "string", "default": "api"}},
         locals={"name": f'${{replace(var.context.naming.pattern, "{{resource}}", '
                         f'"{resource_name}")}}'},
-        resource=_APPS[cloud])
+        resource={**_APPS[cloud], **(more or {})})
