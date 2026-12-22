@@ -13,7 +13,8 @@ Output: `value`.
 
 A name longer than `max_length` is cut to `max_length - 7` characters. Trailing hyphens are
 dropped, then `-` and 6 hex characters of the SHA-256 of the full name are added. With `compact`
-the hash follows without a hyphen. The full name is the pattern with `{resource}` replaced, before
+it is cut to `max_length - 6` characters and the hash follows without a hyphen, so a cut name is
+exactly `max_length` long. The full name is the pattern with `{resource}` replaced, before
 anything is dropped or cut.
 
 Limits:

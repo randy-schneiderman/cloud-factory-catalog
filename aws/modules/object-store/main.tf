@@ -4,7 +4,7 @@ module "name" {
   source = "../names"
 
   pattern    = lower(replace(var.context.naming.pattern, "_", "-"))
-  name       = lower("${var.name}-${var.context.boundary.cloud_id}")
+  name       = "${var.name}-${var.context.boundary.cloud_id}"
   max_length = 63
 }
 
@@ -15,6 +15,13 @@ locals {
 
 resource "aws_s3_bucket" "this" {
   bucket = module.name.value
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", module.name.value))
+      error_message = "${module.name.value} is not a bucket name: 3 to 63 lower-case letters, digits and hyphens. Check the naming pattern."
+    }
+  }
 }
 
 resource "aws_s3_bucket_versioning" "this" {
@@ -62,21 +69,39 @@ resource "aws_s3_bucket_policy" "this" {
   depends_on = [aws_s3_bucket_public_access_block.this]
 }
 
-# A bucket has one lifecycle configuration. With archive_after_days null there is none here.
+# A bucket has one lifecycle configuration, so every rule is here.
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
-  count = var.archive_after_days == null ? 0 : 1
-
   bucket = aws_s3_bucket.this.id
 
   rule {
-    id     = "archive"
+    id     = "lifecycle"
     status = "Enabled"
 
     filter {}
 
-    transition {
-      days          = var.archive_after_days
-      storage_class = "GLACIER_IR"
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    dynamic "transition" {
+      for_each = var.archive_after_days == null ? [] : [var.archive_after_days]
+
+      content {
+        days          = transition.value
+        storage_class = "GLACIER_IR"
+      }
+    }
+
+    dynamic "expiration" {
+      for_each = var.expire_after_days == null ? [] : [var.expire_after_days]
+
+      content {
+        days = expiration.value
+      }
     }
   }
 

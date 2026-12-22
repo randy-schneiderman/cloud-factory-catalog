@@ -1,4 +1,9 @@
 # Values for what the simulated provider computes, shared by every aws item. The IDs are invented.
+# 111122223333 is the management account (the test company's billing_id), 222233334444 an account
+# the factory creates.
+#
+# Every bucket gets the same mocked ID and ARN, and every role the same ARN. An item with several
+# of them must compare names (`bucket`, `name`), or give each its own with override_resource.
 
 mock_data "aws_caller_identity" {
   defaults = {
@@ -43,8 +48,8 @@ mock_resource "aws_organizations_organizational_unit" {
 
 mock_resource "aws_organizations_account" {
   defaults = {
-    id  = "111122223333"
-    arn = "arn:aws:organizations::111122223333:account/o-abcde12345/111122223333"
+    id  = "222233334444"
+    arn = "arn:aws:organizations::111122223333:account/o-abcde12345/222233334444"
   }
 }
 
@@ -57,26 +62,26 @@ mock_resource "aws_organizations_policy" {
 
 mock_resource "aws_s3_bucket" {
   defaults = {
-    id  = "acme-orders-dev-data-111122223333"
-    arn = "arn:aws:s3:::acme-orders-dev-data-111122223333"
+    id  = "acme-orders-dev-data-222233334444"
+    arn = "arn:aws:s3:::acme-orders-dev-data-222233334444"
   }
 }
 
 mock_resource "aws_iam_role" {
   defaults = {
-    arn = "arn:aws:iam::111122223333:role/acme-orders-dev-mock"
+    arn = "arn:aws:iam::222233334444:role/acme-orders-dev-mock"
   }
 }
 
 mock_resource "aws_iam_policy" {
   defaults = {
-    id  = "arn:aws:iam::111122223333:policy/acme-orders-dev-mock"
-    arn = "arn:aws:iam::111122223333:policy/acme-orders-dev-mock"
+    id  = "arn:aws:iam::222233334444:policy/acme-orders-dev-mock"
+    arn = "arn:aws:iam::222233334444:policy/acme-orders-dev-mock"
   }
 }
 
 mock_resource "aws_iam_openid_connect_provider" {
   defaults = {
-    arn = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+    arn = "arn:aws:iam::222233334444:oidc-provider/token.actions.githubusercontent.com"
   }
 }

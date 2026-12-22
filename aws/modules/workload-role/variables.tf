@@ -19,9 +19,15 @@ variable "services" {
 }
 
 variable "statements" {
-  description = "IAM statements of the role's own policy. All must have the same shape."
-  type        = list(any)
+  description = "IAM statements of the role's own policy, as a list."
+  type        = any
   default     = []
+
+  # concat takes lists only, and lets each statement keep its own shape.
+  validation {
+    condition     = can(concat(var.statements, []))
+    error_message = "statements must be a list of IAM statements."
+  }
 }
 
 variable "managed_policy_arns" {

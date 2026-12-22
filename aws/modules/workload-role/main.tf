@@ -11,7 +11,7 @@ locals {
 
   # Services that AWS documents as sending aws:SourceAccount when they assume a role. A condition
   # on a key a service does not send would stop it from assuming the role. Not proven live.
-  sends_source_account = ["bedrock.amazonaws.com", "dlm.amazonaws.com", "ecs-tasks.amazonaws.com"]
+  sends_source_account = ["bedrock.amazonaws.com", "dlm.amazonaws.com", "ecs-tasks.amazonaws.com", "eks.amazonaws.com"]
   # EKS Pod Identity and EKS Auto Mode also tag the session. Not proven live.
   tags_session = ["eks.amazonaws.com", "pods.eks.amazonaws.com"]
 
@@ -35,6 +35,14 @@ resource "aws_iam_role" "this" {
     Version   = "2012-10-17"
     Statement = local.trust
   })
+
+  lifecycle {
+    # The factory's own roles are named factory-..., and guardrails protect them by name.
+    precondition {
+      condition     = !startswith(lower(module.name.value), "factory")
+      error_message = "The role would be named ${module.name.value}: names starting with factory are kept for the factory's own roles."
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "this" {

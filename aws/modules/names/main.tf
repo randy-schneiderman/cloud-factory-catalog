@@ -4,7 +4,7 @@ locals {
   # Of the full name, so that names which differ only in what is cut off or dropped stay apart.
   hash = substr(sha256(local.full), 0, 6)
   cut = format("%s%s%s",
-    replace(substr(local.short, 0, max(var.max_length - 7, 1)), "/-+$/", ""),
+    replace(substr(local.short, 0, max(var.max_length - (var.compact ? 6 : 7), 1)), "/-+$/", ""),
     var.compact ? "" : "-",
     local.hash,
   )

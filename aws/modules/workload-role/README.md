@@ -13,12 +13,11 @@ An IAM role that an AWS service assumes. It carries the permissions boundary
 
 Outputs: `role_arn`, `role_name`.
 
-- All `statements` must have the same shape, or Terraform refuses them as "all list elements must
-  have the same type". Write `Action` and `Resource` as lists, and give either every statement a
-  `Condition` with the same operators and keys, or none.
-- The trust policy limits `bedrock`, `dlm` and `ecs-tasks` to this account with
-  `aws:SourceAccount`. Other services are not limited: EC2 sends no source account, and for the
-  rest it is not confirmed that they do.
+- A role whose name would start with `factory`, in any letter case, is refused: those names are
+  the factory's own.
+- The trust policy limits `bedrock`, `dlm`, `ecs-tasks` and `eks` to this account with
+  `aws:SourceAccount`. All others are **not** limited, among them `ec2`, `ecs`, `backup` and
+  `pods.eks`: EC2 sends no source account, and for the rest it is not confirmed that they do.
 - `eks` and `pods.eks` may also tag the session (`sts:TagSession`).
 
 Which services send `aws:SourceAccount`, and which need `sts:TagSession`, comes from AWS

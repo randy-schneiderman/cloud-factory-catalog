@@ -118,8 +118,8 @@ run "compact_long_a_b" {
   }
 
   assert {
-    condition     = output.value == "acmeordersdevabst66356d"
-    error_message = "the compact hash is joined without a hyphen and is of the name before compacting"
+    condition     = output.value == "acmeordersdevabsto66356d" && length(output.value) == 24
+    error_message = "cut to max_length - 6, hash of the name before compacting joined without a hyphen"
   }
 }
 
@@ -132,7 +132,7 @@ run "compact_long_ab" {
   }
 
   assert {
-    condition     = output.value == "acmeordersdevabst281a2b"
+    condition     = output.value == "acmeordersdevabsto281a2b" && length(output.value) == 24
     error_message = "a-b and ab must not share a cut name"
   }
 }
