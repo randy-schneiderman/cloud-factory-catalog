@@ -84,3 +84,18 @@ run "default_accounts_kept" {
     error_message = "the project must not be handed on"
   }
 }
+
+# What was last applied in full differs from what the outputs would now claim.
+run "earlier_guardrails_applied" {
+  state_key = "earlier_guardrails_applied"
+
+  override_resource {
+    target = terraform_data.applied
+    values = { output = "the hash of earlier guardrails" }
+  }
+
+  assert {
+    condition     = output.cloud_id == null && output.enforced_by == null
+    error_message = "the project must not be handed on"
+  }
+}

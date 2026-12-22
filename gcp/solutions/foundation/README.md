@@ -63,10 +63,11 @@ Taking it out of the spec deletes it, and the folder inherits again.
 Moving a policy to another place deletes the old one and creates the new one, in no set order, so
 for a moment neither may hold. Do it in two changes: add it at the new place, then remove the old.
 
-**A guardrail replaces a company policy on the same constraint.** `account` sets its guardrails on
-each project, and there they win over a folder's policy, also a stricter one. A list of regions here
-in `gcp.resourceLocations`, for instance, has no effect inside the factory's projects: use the
-guardrail `allowed_regions`.
+**A guardrail replaces a company policy on the same constraint**, also a stricter one, inside each
+of the factory's projects. A list of regions here in `gcp.resourceLocations`, for instance, has no
+effect there: use the guardrail `allowed_regions`. Two constraints are merged instead, so that a
+stricter policy here still holds: `compute.restrictLoadBalancerCreationForTypes` and
+`storage.restrictAuthTypes`.
 
 ## Before the first run
 

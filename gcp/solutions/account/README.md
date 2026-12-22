@@ -15,8 +15,10 @@ are not offered it.
 | `tags` | not used here: the root's provider sets them as default labels |
 
 Outputs: `cloud_id` (the project ID), `admin_role` (always null) and `enforced_by`. If a guardrail's
-policy, the audit logs' grant or the clean-up of the default service accounts failed the first
-time, `cloud_id` and `enforced_by` stay empty, so the project is not handed on.
+policy, the audit logs' grant or the clean-up of the default service accounts fails, `cloud_id` and
+`enforced_by` stay as the last complete run left them. In a new project they are empty, so it is not
+handed on. After a failed run the old claims may no longer hold, since some policies may already
+have changed: apply again before using them.
 
 ## Guardrails
 
@@ -48,9 +50,11 @@ for any value that restricts nothing: `allowed`, `optional` or `local`.
   HMAC keys stay too, but stop working. So when an exception ends, look for what was made under it.
 - **Delay.** A new policy can take minutes to work everywhere.
 - **Changing the regions** updates the policy in place, so it never lapses.
-- **The same constraint above the project.** The project's policy replaces it. Merging would also
-  allow the regions the folder allows. It also means a stricter list on a folder does not hold
-  here, so put the strict list in `allowed_regions`.
+- **The same constraint above the project.** The project's policy replaces it, except for the two
+  lists of what is denied, load balancer types and HMAC. Those are merged with the policy above, and
+  a denial wins, so a stricter folder still holds. Merging the others would allow what the folder
+  allows too, such as its regions. So a stricter list of regions on a folder does not hold here: put
+  it in `allowed_regions`.
 - **An exception** removes the policy from this project only. If a folder or the organization sets
   the constraint too, it then applies, and the exception has no effect. Google sets some, such as
   the one on service account keys, by default for newer organizations.
@@ -124,8 +128,9 @@ nothing else.
 
 - The writer is probably shared by all sinks of the project. Then another sink in the project could
   write to the same bucket. `boundary` denies the deploy identity any change to sinks.
-- When `log_destination` changes, the sink moves first and its writer gets access to the new bucket
-  seconds later. Logs sent in between may be lost there. The project keeps its own copy.
+- When `log_destination` changes, the sink moves first. Seconds later its writer loses access to the
+  old bucket and then gets it on the new one. Logs sent in between may reach neither. The project
+  keeps its own copy.
 
 Google writes Data Access logs only for services where they are turned on, and this module turns on
 none. Logs from before the sink are not sent.

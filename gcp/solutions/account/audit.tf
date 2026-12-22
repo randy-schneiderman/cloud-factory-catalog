@@ -22,9 +22,4 @@ resource "google_storage_bucket_iam_member" "audit_writer" {
   bucket = local.audit_bucket
   role   = "roles/storage.objectCreator"
   member = google_logging_project_sink.audit[0].writer_identity
-
-  # With another bucket, the grant on the new one comes before the old one goes.
-  lifecycle {
-    create_before_destroy = true
-  }
 }

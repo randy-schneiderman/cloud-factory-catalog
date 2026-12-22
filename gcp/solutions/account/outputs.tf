@@ -1,12 +1,28 @@
-# A failed apply still writes the outputs it can work out. These need the ID of every policy, of
-# the audit logs' grant and of the default service accounts' clean-up, so a run that failed at one
-# hands on neither the project nor a claim that its guardrails hold.
+# A failed apply still writes the outputs it can work out. So these hold only when every policy, the
+# audit logs' grant and the default service accounts' clean-up have an ID, and when all of them were
+# last applied with the values of now. A run that fails at one leaves the outputs as they were: empty
+# in a new project, or else the claims of the run before.
+
 locals {
-  guarded = alltrue([for id in concat(
+  claimed = sha256(jsonencode({ policies = local.policies, audit_bucket = local.audit_bucket }))
+
+  guarded = terraform_data.applied.output == local.claimed && alltrue([for id in concat(
     values(google_org_policy_policy.guardrail)[*].id,
     google_storage_bucket_iam_member.audit_writer[*].id,
     [google_project_default_service_accounts.this.id],
   ) : id != ""])
+}
+
+# Built into Terraform, and nothing in the cloud. It takes the new hash only after all of these.
+resource "terraform_data" "applied" {
+  input = local.claimed
+
+  depends_on = [
+    google_org_policy_policy.guardrail,
+    google_logging_project_sink.audit,
+    google_storage_bucket_iam_member.audit_writer,
+    google_project_default_service_accounts.this,
+  ]
 }
 
 output "cloud_id" {

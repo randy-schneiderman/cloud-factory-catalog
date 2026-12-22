@@ -165,10 +165,22 @@ run "policies" {
     error_message = "each policy must be in force, with one rule and no condition"
   }
 
-  # Merged with a folder's policy, the regions that one allows would be allowed too.
+  # Merged with a folder's policy, a list of what is allowed would grow by what that one allows. A
+  # list of what is denied only gets stricter.
   assert {
-    condition     = alltrue([for policy in google_org_policy_policy.guardrail : policy.spec[0].inherit_from_parent != true])
-    error_message = "a policy must replace the one above it, not be merged with it"
+    condition = { for constraint, policy in google_org_policy_policy.guardrail : constraint => policy.spec[0].inherit_from_parent } == {
+      "gcp.resourceLocations"                              = false
+      "compute.vmExternalIpAccess"                         = false
+      "sql.restrictPublicIp"                               = false
+      "compute.restrictLoadBalancerCreationForTypes"       = true
+      "compute.restrictProtocolForwardingCreationForTypes" = false
+      "run.allowedIngress"                                 = false
+      "storage.publicAccessPrevention"                     = false
+      "iam.disableServiceAccountKeyCreation"               = false
+      "iam.disableServiceAccountKeyUpload"                 = false
+      "storage.restrictAuthTypes"                          = true
+    }
+    error_message = "only the two lists of what is denied are merged with the policy above"
   }
 
   assert {

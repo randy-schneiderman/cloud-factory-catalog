@@ -21,28 +21,37 @@ locals {
     "iam.disableServiceAccountKeyUpload"   = { guardrail = "identity_keys", enforce = "TRUE" }
     "storage.restrictAuthTypes"            = { guardrail = "identity_keys", denied = ["in:ALL_HMAC_SIGNED_REQUESTS"] }
   }
+  # The policies this project gets, spelled out in full. A list of what is denied is merged with a
+  # folder's policy for the same constraint: a denial wins, so a stricter folder still holds.
+  # Everything else replaces the folder's policy. Merged, the regions that one allows would be
+  # allowed here too.
+  policies = { for constraint, rule in local.rules : constraint => {
+    inherit  = can(rule.denied)
+    deny_all = try(rule.deny_all, null)
+    enforce  = try(rule.enforce, null)
+    allowed  = try(tolist(rule.allowed), null)
+    denied   = try(tolist(rule.denied), null)
+  } if var.guardrails[rule.guardrail] != "allowed" }
 }
 
 resource "google_org_policy_policy" "guardrail" {
-  for_each = toset([for constraint, rule in local.rules : constraint if var.guardrails[rule.guardrail] != "allowed"])
+  for_each = local.policies
 
   parent = "projects/${google_project.this.project_id}"
   name   = "projects/${google_project.this.project_id}/policies/${each.key}"
 
   spec {
-    # Replace a folder's policy for the same constraint. Merged with it, the regions that one
-    # allows would be allowed here too.
-    inherit_from_parent = false
+    inherit_from_parent = each.value.inherit
 
     rules {
-      deny_all = try(local.rules[each.key].deny_all, null)
-      enforce  = try(local.rules[each.key].enforce, null)
+      deny_all = each.value.deny_all
+      enforce  = each.value.enforce
 
       dynamic "values" {
-        for_each = can(local.rules[each.key].allowed) || can(local.rules[each.key].denied) ? [local.rules[each.key]] : []
+        for_each = each.value.allowed == null && each.value.denied == null ? [] : [each.value]
         content {
-          allowed_values = try(values.value.allowed, null)
-          denied_values  = try(values.value.denied, null)
+          allowed_values = values.value.allowed
+          denied_values  = values.value.denied
         }
       }
     }
