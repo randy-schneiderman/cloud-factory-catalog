@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/workload-role
+tier: module
+version: 0.1.0
+fits: An IAM role for an AWS service to assume, kept inside the permissions boundary
+needs_network: false
+uses: []
+outputs: [role_arn, role_name]
+settings: {type: object, additionalProperties: false, properties: {}}

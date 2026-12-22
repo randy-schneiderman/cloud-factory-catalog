@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/object-store
+tier: module
+version: 0.1.0
+fits: A private, versioned and encrypted S3 bucket
+needs_network: false
+uses: []
+outputs: [bucket, arn]
+settings: {type: object, additionalProperties: false, properties: {}}
