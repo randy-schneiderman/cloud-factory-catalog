@@ -1,0 +1,17 @@
+schema: catalog-item/v1
+item: azure/names
+tier: module
+version: 0.1.0
+fits: A resource name from the company's pattern, cut and hashed when it is too long
+needs_network: false
+uses: []
+outputs: [value]
+settings:
+  type: object
+  additionalProperties: false
+  required: [pattern, name, max_length]
+  properties:
+    pattern: {type: string}
+    name: {type: string}
+    max_length: {type: integer, minimum: 8}
+    compact: {type: boolean, default: false}

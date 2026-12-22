@@ -1,0 +1,19 @@
+schema: catalog-item/v1
+item: azure/object-store
+tier: module
+version: 0.1.0
+fits: A storage account with private containers, reached with Entra ID only
+needs_network: false
+uses: []
+outputs: [id, name, blob_endpoint]
+settings:
+  type: object
+  additionalProperties: false
+  required: [name, containers, resource_group]
+  properties:
+    name: {type: string}
+    containers: {type: array, items: {type: string}}
+    data_lake: {type: boolean, default: false}
+    archive_after_days: {type: integer, minimum: 1}
+    expire_after_days: {type: integer, minimum: 1}
+    resource_group: {type: string}

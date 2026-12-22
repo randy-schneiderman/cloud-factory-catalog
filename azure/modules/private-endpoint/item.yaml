@@ -1,0 +1,20 @@
+schema: catalog-item/v1
+item: azure/private-endpoint
+tier: module
+version: 0.1.0
+fits: A private address on the company network for one Azure service
+needs_network: true
+uses: []
+outputs: [private_ip]
+settings:
+  type: object
+  additionalProperties: false
+  required: [name, target_id, subresource, zone, subnet_id, resource_group]
+  properties:
+    name: {type: string}
+    target_id: {type: string}
+    subresource: {type: string}
+    zone: {type: string}
+    subnet_id: {type: string}
+    resource_group: {type: string}
+    private_dns_zones: {type: object, default: {}}
