@@ -1,8 +1,12 @@
-# A failed apply still writes the outputs it can work out. These need the ID of every policy and of
-# the audit logs' grant, so a run that failed to make one hands on neither the project nor a claim
-# that its guardrails hold.
+# A failed apply still writes the outputs it can work out. These need the ID of every policy, of
+# the audit logs' grant and of the default service accounts' clean-up, so a run that failed at one
+# hands on neither the project nor a claim that its guardrails hold.
 locals {
-  guarded = alltrue([for made in concat(values(google_org_policy_policy.guardrail), google_storage_bucket_iam_member.audit_writer) : made.id != ""])
+  guarded = alltrue([for id in concat(
+    values(google_org_policy_policy.guardrail)[*].id,
+    google_storage_bucket_iam_member.audit_writer[*].id,
+    [google_project_default_service_accounts.this.id],
+  ) : id != ""])
 }
 
 output "cloud_id" {

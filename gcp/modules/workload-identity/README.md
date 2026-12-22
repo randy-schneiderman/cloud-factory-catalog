@@ -6,7 +6,7 @@ A service account for one workload, with the project roles it needs. It has no k
 |---|---|
 | `context` | as the factory passes it to an item |
 | `name` | the resource part of the account ID |
-| `project_roles` | roles granted on the project. Default none. `roles/owner`, `roles/editor` and `roles/iam.*` are refused |
+| `project_roles` | roles granted on the project. Default none. `roles/owner`, `roles/editor`, `roles/resourcemanager.projectIamAdmin` and `roles/iam.*` are refused |
 
 Outputs: `email`, and `member` (`serviceAccount:<email>`).
 

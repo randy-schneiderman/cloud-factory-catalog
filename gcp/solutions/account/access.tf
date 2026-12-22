@@ -14,8 +14,8 @@ resource "google_project_iam_custom_role" "billing_reader" {
   project     = google_project.this.project_id
   role_id     = "factoryBillingReader"
   title       = "Factory billing reader"
-  description = "Reads what this project costs."
-  permissions = ["billing.resourceCosts.get"]
+  description = "Sees this project and what it costs."
+  permissions = ["billing.resourceCosts.get", "resourcemanager.projects.get"]
 }
 
 resource "google_project_iam_member" "access" {

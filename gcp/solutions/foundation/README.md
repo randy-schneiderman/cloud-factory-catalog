@@ -51,13 +51,22 @@ module puts it on the folder of its `place`. It maps these fields, spelled as in
 
 Nothing is dropped. The plan stops, naming the policy, on any other field (`etag`, `updateTime`
 and the spellings of Terraform such as `inherit_from_parent` included), on a value of the wrong
-type, on a field written twice, on a document with neither `spec` nor `dryRunSpec`, and on a place that is not in `hierarchy`. Two policies for one
-constraint at one place stop it too: put their rules in one.
+type, on a field written twice, on a document with neither `spec` nor `dryRunSpec`, and on a place
+that is not in `hierarchy`. Two policies for one constraint at one place stop it too: put their
+rules in one.
 
 Whether the rules suit the constraint is checked by Google Cloud only, when the policy is applied.
 
 A policy is known by its place and constraint, so renaming it in the company spec changes nothing.
 Taking it out of the spec deletes it, and the folder inherits again.
+
+Moving a policy to another place deletes the old one and creates the new one, in no set order, so
+for a moment neither may hold. Do it in two changes: add it at the new place, then remove the old.
+
+**A guardrail replaces a company policy on the same constraint.** `account` sets its guardrails on
+each project, and there they win over a folder's policy, also a stricter one. A list of regions here
+in `gcp.resourceLocations`, for instance, has no effect inside the factory's projects: use the
+guardrail `allowed_regions`.
 
 ## Before the first run
 

@@ -37,7 +37,7 @@ run "accepted" {
   command = plan
 
   assert {
-    condition     = length(google_org_policy_policy.guardrail) == 6
+    condition     = length(google_org_policy_policy.guardrail) == 10
     error_message = "the set the other runs change must be accepted"
   }
 }

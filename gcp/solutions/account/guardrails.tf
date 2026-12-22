@@ -2,18 +2,29 @@
 # A guardrail whose value restricts nothing has none: the project then follows the folders above.
 
 locals {
-  denied = {
-    public_ip      = ["compute.vmExternalIpAccess", "sql.restrictPublicIp"]
-    public_storage = ["storage.publicAccessPrevention"]
-    identity_keys  = ["iam.disableServiceAccountKeyCreation", "iam.disableServiceAccountKeyUpload"]
-  }
+  # The one rule of each constraint. Which form it takes is Google's choice for the constraint.
+  rules = {
+    "gcp.resourceLocations" = {
+      guardrail = "allowed_regions"
+      allowed   = [for region in sort(distinct(var.guardrails.allowed_regions)) : "in:${region}-locations"]
+    }
 
-  constraints = toset(concat(["gcp.resourceLocations"],
-  flatten([for guardrail, constraints in local.denied : constraints if var.guardrails[guardrail] == "denied"])))
+    "compute.vmExternalIpAccess"                         = { guardrail = "public_ip", deny_all = "TRUE" }
+    "sql.restrictPublicIp"                               = { guardrail = "public_ip", enforce = "TRUE" }
+    "compute.restrictLoadBalancerCreationForTypes"       = { guardrail = "public_ip", denied = ["in:EXTERNAL"] }
+    "compute.restrictProtocolForwardingCreationForTypes" = { guardrail = "public_ip", allowed = ["INTERNAL"] }
+    "run.allowedIngress"                                 = { guardrail = "public_ip", allowed = ["internal"] }
+
+    "storage.publicAccessPrevention" = { guardrail = "public_storage", enforce = "TRUE" }
+
+    "iam.disableServiceAccountKeyCreation" = { guardrail = "identity_keys", enforce = "TRUE" }
+    "iam.disableServiceAccountKeyUpload"   = { guardrail = "identity_keys", enforce = "TRUE" }
+    "storage.restrictAuthTypes"            = { guardrail = "identity_keys", denied = ["in:ALL_HMAC_SIGNED_REQUESTS"] }
+  }
 }
 
 resource "google_org_policy_policy" "guardrail" {
-  for_each = local.constraints
+  for_each = toset([for constraint, rule in local.rules : constraint if var.guardrails[rule.guardrail] != "allowed"])
 
   parent = "projects/${google_project.this.project_id}"
   name   = "projects/${google_project.this.project_id}/policies/${each.key}"
@@ -24,15 +35,14 @@ resource "google_org_policy_policy" "guardrail" {
     inherit_from_parent = false
 
     rules {
-      # compute.vmExternalIpAccess takes a list of VMs, so it is denied for all. The others but
-      # gcp.resourceLocations are on or off.
-      deny_all = each.key == "compute.vmExternalIpAccess" ? "TRUE" : null
-      enforce  = contains(["compute.vmExternalIpAccess", "gcp.resourceLocations"], each.key) ? null : "TRUE"
+      deny_all = try(local.rules[each.key].deny_all, null)
+      enforce  = try(local.rules[each.key].enforce, null)
 
       dynamic "values" {
-        for_each = each.key == "gcp.resourceLocations" ? [var.guardrails.allowed_regions] : []
+        for_each = can(local.rules[each.key].allowed) || can(local.rules[each.key].denied) ? [local.rules[each.key]] : []
         content {
-          allowed_values = [for region in sort(distinct(values.value)) : "in:${region}-locations"]
+          allowed_values = try(values.value.allowed, null)
+          denied_values  = try(values.value.denied, null)
         }
       }
     }

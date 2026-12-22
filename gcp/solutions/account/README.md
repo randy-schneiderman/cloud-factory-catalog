@@ -15,8 +15,8 @@ are not offered it.
 | `tags` | not used here: the root's provider sets them as default labels |
 
 Outputs: `cloud_id` (the project ID), `admin_role` (always null) and `enforced_by`. If a guardrail's
-policy or the audit logs' grant could not be made the first time, `cloud_id` and `enforced_by` stay
-empty, so the project is not handed on.
+policy, the audit logs' grant or the clean-up of the default service accounts failed the first
+time, `cloud_id` and `enforced_by` stay empty, so the project is not handed on.
 
 ## Guardrails
 
@@ -24,29 +24,63 @@ Each is an organization policy on the project where Google has one for it. They 
 the network and all APIs but Compute Engine, which the provider itself
 [enables earlier](#default-service-accounts).
 
-| Guardrail | Policy | What gets past it |
-|---|---|---|
-| `allowed_regions` | `gcp.resourceLocations`, with `in:<region>-locations` for each region | [see below](#what-allowed_regions-does-not-cover) |
-| `public_ip` = `denied` | `compute.vmExternalIpAccess`, denied for all; `sql.restrictPublicIp` | It stops external addresses on VMs and public addresses on Cloud SQL, nothing else. An external load balancer, a reserved address, a public Cloud Run URL and a public GKE control plane are all still possible |
-| `public_storage` = `denied` | `storage.publicAccessPrevention` | It covers Cloud Storage only. A BigQuery dataset can still be opened to everyone, and a signed URL still works |
-| `identity_keys` = `denied` | `iam.disableServiceAccountKeyCreation`, `iam.disableServiceAccountKeyUpload` | It stops service account keys. Cloud Storage HMAC keys and API keys are still possible |
-| `encryption_at_rest` | none: Google encrypts everything stored, and it can't be turned off | Nothing. It does not mean the company holds the keys |
-| `audit_logs` = `central` | none: a log sink, [below](#audit-logs) | Whoever may change the project's sinks. `boundary` must not give the deploy identity that right |
-| `required_tags` | none | Nothing in the cloud checks it, so `enforced_by` says `pipeline` |
+| Guardrail | Policies |
+|---|---|
+| `allowed_regions` | `gcp.resourceLocations`: `in:<region>-locations` for each region |
+| `public_ip` = `denied` | `compute.vmExternalIpAccess`: denied for all VMs |
+| | `sql.restrictPublicIp`: on |
+| | `compute.restrictLoadBalancerCreationForTypes`: `in:EXTERNAL` denied |
+| | `compute.restrictProtocolForwardingCreationForTypes`: only `INTERNAL` |
+| | `run.allowedIngress`: only `internal` |
+| `public_storage` = `denied` | `storage.publicAccessPrevention`: on |
+| `identity_keys` = `denied` | `iam.disableServiceAccountKeyCreation` and `iam.disableServiceAccountKeyUpload`: on |
+| | `storage.restrictAuthTypes`: `in:ALL_HMAC_SIGNED_REQUESTS` denied |
+| `encryption_at_rest` | none: Google encrypts everything stored, and it can't be turned off. It does not mean the company holds the keys |
+| `audit_logs` = `central` | none: a log sink, [below](#audit-logs) |
+| `required_tags` | none: nothing in the cloud checks it |
 
 `enforced_by` is `cloud` for a value the policies above hold, and `pipeline` for `required_tags` and
 for any value that restricts nothing: `allowed`, `optional` or `local`.
 
-- **Existing resources.** The policies stop new resources. By Google's documentation, resources
-  outside the regions and Cloud SQL instances with a public address stay when a policy arrives
-  later. So when an exception ends, look for what was made under it.
+- **Existing resources.** The policies stop new resources. By Google's documentation, what is
+  already there stays when a policy arrives later: resources outside the regions, Cloud SQL
+  instances with a public address, load balancers, forwarding rules and Cloud Run services.
+  HMAC keys stay too, but stop working. So when an exception ends, look for what was made under it.
 - **Delay.** A new policy can take minutes to work everywhere.
+- **Changing the regions** updates the policy in place, so it never lapses.
 - **The same constraint above the project.** The project's policy replaces it. Merging would also
   allow the regions the folder allows. It also means a stricter list on a folder does not hold
   here, so put the strict list in `allowed_regions`.
 - **An exception** removes the policy from this project only. If a folder or the organization sets
   the constraint too, it then applies, and the exception has no effect. Google sets some, such as
   the one on service account keys, by default for newer organizations.
+
+### What `public_ip` = `denied` blocks
+
+No new VM, Cloud SQL instance, load balancer or Cloud Run service in the project can be opened to the
+internet. That also rules out:
+
+- public websites, and webhooks that partners call
+- external load balancers, also with Identity-Aware Proxy or Cloud Armor in front
+- Cloud Run services with the default ingress, `all`, and with
+  `internal-and-cloud-load-balancing`: a service must set `internal`
+
+Any of these needs an exception for `public_ip`, which lifts all five policies.
+
+Still possible:
+
+- a GKE cluster with a public control plane
+- a reserved external address that nothing uses
+- the public endpoints of other managed services
+
+### What the others leave open
+
+- `public_storage` covers Cloud Storage. A BigQuery dataset can still be opened to everyone, and a
+  signed URL still works.
+- `identity_keys` covers service account keys and Cloud Storage HMAC keys. API keys can still be
+  made.
+- `audit_logs` holds only while nobody in the project may change its sinks. `boundary` denies the
+  deploy identity that.
 
 ### What `allowed_regions` does not cover
 
@@ -61,12 +95,16 @@ and so are resources whose location counts as `global`, such as a secret replica
 
 ### Default service accounts
 
-In an older organization, a project's default Compute Engine service account gets
-`roles/editor` by itself, and every VM may use it. No guardrail here stops that. This module
-can't: the provider enables the Compute Engine API while it makes the project, to remove the
-default network, before any policy can be set on it. Set
-`iam.automaticIamGrantsForDefaultServiceAccounts` in the company's own `policies`, on the top
-places. Google sets it by default for organizations made since May 2024.
+In an older organization, a project's default Compute Engine service account gets `roles/editor` by
+itself, and every VM may use it. The provider enables the Compute Engine API while it makes the
+project, to remove the default network, so this happens before any policy can be set on the project.
+
+The module takes the role away from the default service accounts once their APIs are on. It does so
+once: it does not notice if the role is given back, and does not cover the account of an API
+enabled later, such as App Engine's.
+
+So also set `iam.automaticIamGrantsForDefaultServiceAccounts` in the company's own `policies`, on
+the top places. Google sets it by default for organizations made since May 2024.
 
 ## Access
 
@@ -74,7 +112,7 @@ places. Google sets it by default for organizations made since May 2024.
 |---|---|
 | `reader` | `roles/viewer` |
 | `auditor` | `roles/iam.securityReviewer` |
-| `billing_reader` | the custom role `factoryBillingReader`, holding `billing.resourceCosts.get`. Made only when used |
+| `billing_reader` | the custom role `factoryBillingReader`, holding `billing.resourceCosts.get` and `resourcemanager.projects.get`. Made only when used |
 
 Every grant adds one member and leaves the others alone.
 
@@ -84,14 +122,31 @@ With `central`, the sink `factory-audit` sends every Cloud Audit Log of the proj
 `log_destination`. Its writer, a Google service agent of this project, may create objects there and
 nothing else.
 
+- The writer is probably shared by all sinks of the project. Then another sink in the project could
+  write to the same bucket. `boundary` denies the deploy identity any change to sinks.
+- When `log_destination` changes, the sink moves first and its writer gets access to the new bucket
+  seconds later. Logs sent in between may be lost there. The project keeps its own copy.
+
 Google writes Data Access logs only for services where they are turned on, and this module turns on
 none. Logs from before the sink are not sent.
 
 ## Network
 
 The project is attached to the Shared VPC host project named in `network.id`. Three of Google's
-service agents for this project get `roles/compute.networkUser` on each subnet: Google APIs, GKE
-and Cloud Run. GKE's also gets `roles/container.hostServiceAgentUser` on the host project.
+service agents for this project get access there:
+
+| Service agent | On each subnet | On the host project |
+|---|---|---|
+| Google APIs | `roles/compute.networkUser` | |
+| GKE | `roles/compute.networkUser` | `roles/container.hostServiceAgentUser` |
+| Cloud Run | `roles/compute.networkUser` | `roles/compute.networkViewer` |
+
+The first two are made with their APIs. Google makes Cloud Run's at the first deployment, which is
+too late here, so the module asks for it, and gives it its usual role on the project,
+`roles/run.serviceAgent`. It does this without a network too.
+
+That request goes to `workloadidentity.googleapis.com`. It must be enabled in the project the
+factory's identity runs from, as part of first-time setup. This module does not enable it.
 
 The company makes the host project and enables the GKE API there if clusters are to use it.
 
@@ -103,24 +158,26 @@ another boundary ID, or restore the deleted project if it is yours.
 
 ## Deleting
 
-`deletion_policy = "PREVENT"` stops Terraform from deleting the project, but only when it gets to
-it. **A destroy, or a change of `boundary.id`, first removes the guardrails, access and audit sink,
-and then fails at the project.** If a plan shows the project being destroyed or replaced, do not
-apply it. If it happened, apply the unchanged configuration again.
+A plan that would destroy the project stops (`prevent_destroy`), before anything changes. A changed
+`boundary.id` is such a plan.
+
+**Taking the whole module out of the root is not stopped by that**, because the setting goes with it.
+Then only `deletion_policy = "PREVENT"` is left. It keeps the project, but by then the guardrails,
+the access and the audit sink are gone. If that happened, put the module back and apply.
 
 ## Not proven live
 
 The tests use a simulated provider, and the real provider was run against a local stand-in for
 Google's APIs only. From documentation, not from a real organization:
 
-- **The Cloud Run service agent.** Google's documentation says it is made when something is first
-  deployed to Cloud Run, not when the API is enabled. The module enables the API and waits 60
-  seconds, as for the others. If the agent is still missing, the apply fails at its subnet grant,
-  with the guardrails in place. Create it with
-  `gcloud workload-identity service-agents generate`, then apply again.
-- Whether Cloud Run needs more. Google's documentation also asks for `roles/compute.networkViewer`
-  on the host project when the grant is on a subnet.
-- That 60 seconds is long enough for the other two agents.
-- That `billing.resourceCosts.get` alone shows costs. Google's documentation names
-  `resourcemanager.projects.get` with it.
-- Everything in the column "What gets past it".
+- The Cloud Run service agent: that the request makes it, with the project's number in the path as
+  in Google's examples, and that its three roles are what Cloud Run needs.
+- That 60 seconds is long enough for the service agents and the default service accounts to exist.
+  If a grant fails for that reason, apply again.
+- That the default service accounts lose `roles/editor`. The provider calls this best effort.
+- The values of the policies, and that Google returns them as written. If it does not, every plan
+  shows a change.
+- Whether `public_ip` = `denied` also stops Private Service Connect endpoints. They are internal, so
+  it should not.
+- That the two permissions of `factoryBillingReader` are enough to see costs.
+- Everything under "What `public_ip` = `denied` blocks" and in the lists of what stays open.

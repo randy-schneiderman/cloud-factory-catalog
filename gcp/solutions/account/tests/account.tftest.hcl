@@ -111,12 +111,43 @@ run "apis" {
   }
 }
 
+run "service_agent" {
+  # The API's documented examples use the project's number.
+  assert {
+    condition     = google_workload_identity_service_agent.cloud_run.parent == "projects/987654321098/locations/global/serviceProducers/run.googleapis.com"
+    error_message = "the Cloud Run service agent of this project must be made"
+  }
+
+  assert {
+    condition = (google_project_iam_member.cloud_run_agent.project == "acme-orders-dev" &&
+      google_project_iam_member.cloud_run_agent.role == "roles/run.serviceAgent" &&
+    google_project_iam_member.cloud_run_agent.member == "serviceAccount:service-987654321098@serverless-robot-prod.iam.gserviceaccount.com")
+    error_message = "the agent must have its own role on this project"
+  }
+}
+
+run "default_service_accounts" {
+  assert {
+    condition = (google_project_default_service_accounts.this.project == "acme-orders-dev" &&
+      google_project_default_service_accounts.this.action == "DEPRIVILEGE" &&
+    google_project_default_service_accounts.this.restore_policy == "NONE")
+    error_message = "the default service accounts must lose roles/editor for good"
+  }
+}
+
 run "policies" {
   assert {
     condition = toset(keys(google_org_policy_policy.guardrail)) == toset([
-      "gcp.resourceLocations", "compute.vmExternalIpAccess", "sql.restrictPublicIp",
-      "storage.publicAccessPrevention", "iam.disableServiceAccountKeyCreation",
+      "gcp.resourceLocations",
+      "compute.vmExternalIpAccess",
+      "sql.restrictPublicIp",
+      "compute.restrictLoadBalancerCreationForTypes",
+      "compute.restrictProtocolForwardingCreationForTypes",
+      "run.allowedIngress",
+      "storage.publicAccessPrevention",
+      "iam.disableServiceAccountKeyCreation",
       "iam.disableServiceAccountKeyUpload",
+      "storage.restrictAuthTypes",
     ])
     error_message = "every guardrail with a constraint must have its policy, and no other"
   }
@@ -166,6 +197,19 @@ run "policies" {
   }
 
   assert {
+    condition = jsonencode({ for constraint in ["compute.restrictLoadBalancerCreationForTypes", "compute.restrictProtocolForwardingCreationForTypes", "run.allowedIngress", "storage.restrictAuthTypes"] :
+      constraint => [for rule in google_org_policy_policy.guardrail[constraint].spec[0].rules :
+      [rule.values[0].allowed_values, rule.values[0].denied_values, rule.allow_all, rule.deny_all, rule.enforce]]
+      }) == jsonencode({
+      "compute.restrictLoadBalancerCreationForTypes"       = [[null, ["in:EXTERNAL"], null, null, null]]
+      "compute.restrictProtocolForwardingCreationForTypes" = [[["INTERNAL"], null, null, null, null]]
+      "run.allowedIngress"                                 = [[["internal"], null, null, null, null]]
+      "storage.restrictAuthTypes"                          = [[null, ["in:ALL_HMAC_SIGNED_REQUESTS"], null, null, null]]
+    })
+    error_message = "no external load balancer or forwarding, only internal Cloud Run ingress, and no HMAC keys"
+  }
+
+  assert {
     condition = output.enforced_by == {
       allowed_regions    = "cloud"
       public_ip          = "cloud"
@@ -176,6 +220,26 @@ run "policies" {
       required_tags      = "pipeline"
     }
     error_message = "the cloud enforces all but the tags"
+  }
+}
+
+# After the first list, in the same state.
+run "other_regions" {
+  variables {
+    guardrails = {
+      allowed_regions    = ["us-west1"]
+      public_ip          = "denied"
+      public_storage     = "denied"
+      identity_keys      = "denied"
+      encryption_at_rest = "required"
+      audit_logs         = "central"
+      required_tags      = ["app"]
+    }
+  }
+
+  assert {
+    condition     = google_org_policy_policy.guardrail["gcp.resourceLocations"].spec[0].rules[0].values[0].allowed_values == tolist(["in:us-west1-locations"])
+    error_message = "the new list must replace the old one"
   }
 }
 
@@ -194,10 +258,13 @@ run "public_ip_exception" {
 
   assert {
     condition = toset(keys(google_org_policy_policy.guardrail)) == toset([
-      "gcp.resourceLocations", "storage.publicAccessPrevention",
-      "iam.disableServiceAccountKeyCreation", "iam.disableServiceAccountKeyUpload",
+      "gcp.resourceLocations",
+      "storage.publicAccessPrevention",
+      "iam.disableServiceAccountKeyCreation",
+      "iam.disableServiceAccountKeyUpload",
+      "storage.restrictAuthTypes",
     ])
-    error_message = "with public_ip allowed its two policies go, and only they"
+    error_message = "with public_ip allowed its five policies go, and only they"
   }
 
   assert {
@@ -221,8 +288,15 @@ run "public_storage_exception" {
 
   assert {
     condition = toset(keys(google_org_policy_policy.guardrail)) == toset([
-      "gcp.resourceLocations", "compute.vmExternalIpAccess", "sql.restrictPublicIp",
-      "iam.disableServiceAccountKeyCreation", "iam.disableServiceAccountKeyUpload",
+      "gcp.resourceLocations",
+      "compute.vmExternalIpAccess",
+      "sql.restrictPublicIp",
+      "compute.restrictLoadBalancerCreationForTypes",
+      "compute.restrictProtocolForwardingCreationForTypes",
+      "run.allowedIngress",
+      "iam.disableServiceAccountKeyCreation",
+      "iam.disableServiceAccountKeyUpload",
+      "storage.restrictAuthTypes",
     ])
     error_message = "with public_storage allowed its policy goes, and only it"
   }
@@ -248,10 +322,15 @@ run "identity_keys_exception" {
 
   assert {
     condition = toset(keys(google_org_policy_policy.guardrail)) == toset([
-      "gcp.resourceLocations", "compute.vmExternalIpAccess", "sql.restrictPublicIp",
+      "gcp.resourceLocations",
+      "compute.vmExternalIpAccess",
+      "sql.restrictPublicIp",
+      "compute.restrictLoadBalancerCreationForTypes",
+      "compute.restrictProtocolForwardingCreationForTypes",
+      "run.allowedIngress",
       "storage.publicAccessPrevention",
     ])
-    error_message = "with identity_keys allowed its two policies go, and only they"
+    error_message = "with identity_keys allowed its three policies go, and only they"
   }
 
   assert {
@@ -274,7 +353,7 @@ run "encryption_exception" {
   }
 
   assert {
-    condition     = length(google_org_policy_policy.guardrail) == 6 && output.enforced_by.encryption_at_rest == "pipeline" && output.enforced_by.required_tags == "pipeline"
+    condition     = length(google_org_policy_policy.guardrail) == 10 && output.enforced_by.encryption_at_rest == "pipeline" && output.enforced_by.required_tags == "pipeline"
     error_message = "a value that restricts nothing is pipeline, as the contract says"
   }
 }
@@ -293,8 +372,8 @@ run "access" {
   assert {
     condition = (google_project_iam_custom_role.billing_reader[0].project == "acme-orders-dev" &&
       google_project_iam_custom_role.billing_reader[0].role_id == "factoryBillingReader" &&
-    google_project_iam_custom_role.billing_reader[0].permissions == toset(["billing.resourceCosts.get"]))
-    error_message = "the billing role may read costs and do nothing else"
+    google_project_iam_custom_role.billing_reader[0].permissions == toset(["billing.resourceCosts.get", "resourcemanager.projects.get"]))
+    error_message = "the billing role may read costs and see the project, and nothing else"
   }
 }
 
@@ -383,13 +462,22 @@ run "network" {
   }
 }
 
+run "network_viewer" {
+  assert {
+    condition = (google_project_iam_member.cloud_run_network_viewer[0].project == "acme-network" &&
+      google_project_iam_member.cloud_run_network_viewer[0].role == "roles/compute.networkViewer" &&
+    google_project_iam_member.cloud_run_network_viewer[0].member == "serviceAccount:service-987654321098@serverless-robot-prod.iam.gserviceaccount.com")
+    error_message = "this project's Cloud Run service agent must be able to see the host's networks"
+  }
+}
+
 run "no_network" {
   variables {
     network = null
   }
 
   assert {
-    condition     = length(google_compute_shared_vpc_service_project.this) == 0 && length(google_compute_subnetwork_iam_member.service_agent) == 0 && length(google_project_iam_member.gke_host_agent) == 0
+    condition     = length(google_compute_shared_vpc_service_project.this) == 0 && length(google_compute_subnetwork_iam_member.service_agent) == 0 && length(google_project_iam_member.gke_host_agent) == 0 && length(google_project_iam_member.cloud_run_network_viewer) == 0
     error_message = "without a network nothing on a host project is touched"
   }
 

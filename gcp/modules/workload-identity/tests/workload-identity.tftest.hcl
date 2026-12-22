@@ -110,6 +110,17 @@ run "refuses_iam" {
   expect_failures = [var.project_roles]
 }
 
+# It could grant itself any role on the project.
+run "refuses_project_iam_admin" {
+  command = plan
+
+  variables {
+    project_roles = ["roles/cloudsql.client", "roles/resourcemanager.projectIamAdmin"]
+  }
+
+  expect_failures = [var.project_roles]
+}
+
 # factory-* names are the factory's own, such as the deploy identity.
 run "refuses_factory" {
   command = plan

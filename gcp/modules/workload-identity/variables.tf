@@ -15,7 +15,7 @@ variable "project_roles" {
 
   validation {
     condition = alltrue([for role in var.project_roles :
-    !contains(["roles/owner", "roles/editor"], role) && !startswith(role, "roles/iam.")])
-    error_message = "A workload may not get roles/owner, roles/editor or a roles/iam.* role: each could let it take more rights than it was given."
+    !contains(["roles/owner", "roles/editor", "roles/resourcemanager.projectIamAdmin"], role) && !startswith(role, "roles/iam.")])
+    error_message = "A workload may not get roles/owner, roles/editor, roles/resourcemanager.projectIamAdmin or a roles/iam.* role: each could let it take more rights than it was given."
   }
 }
