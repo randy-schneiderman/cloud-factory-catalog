@@ -11,7 +11,8 @@ A user-assigned managed identity for a workload, and the roles it is given.
 Outputs: `id`, `client_id`, `principal_id`.
 
 - The identity has the roles in `grants` and no others from this module. Grant data roles on the
-  item's own resources, never on the subscription.
+  item's own resources. A scope that is a whole subscription, a management group or `/` is
+  refused.
 - `role` is a name, such as `Storage Blob Data Reader` or `factory-subnet-join-<boundary ID>`, not
   an ID.
 - The deploy identity may grant only the roles listed in its condition. A role that is not on the

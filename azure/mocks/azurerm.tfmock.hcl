@@ -48,9 +48,11 @@ mock_resource "azurerm_role_assignment" {
   }
 }
 
+# As the provider does it, `id` is the definition's ARM ID, a `|` and its scope. Role assignments and
+# conditions take `role_definition_resource_id`, the plain ARM ID.
 mock_resource "azurerm_role_definition" {
   defaults = {
-    id                          = "/subscriptions/33333333-3333-3333-3333-333333333333/providers/Microsoft.Authorization/roleDefinitions/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    id                          = "/subscriptions/33333333-3333-3333-3333-333333333333/providers/Microsoft.Authorization/roleDefinitions/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa|/subscriptions/33333333-3333-3333-3333-333333333333"
     role_definition_id          = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     role_definition_resource_id = "/subscriptions/33333333-3333-3333-3333-333333333333/providers/Microsoft.Authorization/roleDefinitions/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
   }

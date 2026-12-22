@@ -10,7 +10,7 @@ module "name" {
 }
 
 locals {
-  account_name = "${module.name.value}${substr(sha256(var.context.boundary.cloud_id), 0, 6)}"
+  account_name = "${module.name.value}${substr(sha256(lower(var.context.boundary.cloud_id)), 0, 6)}"
 
   # Each rule acts on current blobs or on old versions, never on both. A data lake has no versions.
   lifecycle_rules = concat(

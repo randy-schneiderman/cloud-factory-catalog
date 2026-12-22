@@ -19,6 +19,8 @@ Outputs: `id`, `name`, `blob_endpoint`.
   have `storage_use_azuread = true`, which the factory sets.
 - Nothing can be read without sign-in. HTTPS with TLS 1.2 or later only.
 - Deleted blobs and containers can be restored for 30 days.
+- With `data_lake`, a blob that is overwritten is probably lost: without versions, soft delete
+  covers deletion only. Not proven live.
 - Old versions of blobs are deleted by a lifecycle rule once they are 30 days old. The age counts
   from when the version was written, not from when it was replaced, so an old blob's version can
   go right after it is overwritten. It can still be restored for 30 days after that. With
@@ -29,6 +31,12 @@ Outputs: `id`, `name`, `blob_endpoint`.
 
 **It is not limited to the company network.** Every request needs sign-in, but the account can be
 reached from outside, so that teams and pipelines can load data.
+
+## What the apply needs
+
+Whoever applies must be able to reach the account's data endpoints (such as
+`<name>.blob.core.windows.net`) from where Terraform runs, and must hold the blob and queue data
+roles that `boundary` grants the deploy identity. Not proven live.
 
 ## The account name
 

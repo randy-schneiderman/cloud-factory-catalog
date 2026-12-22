@@ -77,3 +77,63 @@ run "reserved_name_in_capitals" {
 
   expect_failures = [azurerm_user_assigned_identity.this]
 }
+
+run "whole_subscription" {
+  command = plan
+
+  variables {
+    grants = {
+      wide = { scope = "/subscriptions/33333333-3333-3333-3333-333333333333", role = "Reader" }
+    }
+  }
+
+  expect_failures = [var.grants]
+}
+
+run "subscription_in_other_case_with_slash" {
+  command = plan
+
+  variables {
+    grants = {
+      wide = { scope = "/Subscriptions/33333333-3333-3333-3333-333333333333/", role = "Reader" }
+    }
+  }
+
+  expect_failures = [var.grants]
+}
+
+run "management_group" {
+  command = plan
+
+  variables {
+    grants = {
+      wide = { scope = "/providers/Microsoft.Management/managementGroups/acme", role = "Reader" }
+    }
+  }
+
+  expect_failures = [var.grants]
+}
+
+run "management_group_in_other_case_with_slash" {
+  command = plan
+
+  variables {
+    grants = {
+      wide = { scope = "/PROVIDERS/microsoft.management/managementgroups/acme/", role = "Reader" }
+    }
+  }
+
+  expect_failures = [var.grants]
+}
+
+run "tenant_root" {
+  command = plan
+
+  variables {
+    grants = {
+      wide = { scope = "/", role = "Reader" }
+    }
+  }
+
+  expect_failures = [var.grants]
+}

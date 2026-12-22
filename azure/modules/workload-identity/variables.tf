@@ -19,4 +19,12 @@ variable "grants" {
     scope = string # resource ID the role applies to
     role  = string # name of the role, built-in or custom, not its ID
   }))
+
+  # A workload's roles are on its own resources, never on everything in a subscription.
+  validation {
+    condition = alltrue([for grant in values(var.grants) :
+      !can(regex("^(|subscriptions/[^/]+|providers/microsoft\\.management/managementgroups/[^/]+)$", lower(trim(grant.scope, "/"))))
+    ])
+    error_message = "A grant's scope must be narrower than a subscription or a management group."
+  }
 }

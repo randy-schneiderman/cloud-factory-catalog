@@ -98,6 +98,24 @@ run "another_subscription" {
   }
 }
 
+# Azure treats the ID the same in any case, so the account must not be renamed by it.
+run "subscription_id_in_capitals" {
+  command = plan
+
+  variables {
+    context = {
+      boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "ABCDEF00-AAAA-BBBB-CCCC-DDDDEEEEFFFF", app = "orders", env = "dev", region = "eastus" }
+      naming   = { pattern = "acme-orders-dev-{resource}" }
+      tags     = {}
+    }
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this.name == "acmeordersdevdocs0e51d8"
+    error_message = "the hash must not depend on the case of the subscription ID"
+  }
+}
+
 run "data_lake" {
   variables {
     data_lake = true
@@ -180,6 +198,25 @@ run "archive_and_expire" {
   assert {
     condition     = [for r in azurerm_storage_management_policy.this[0].rule : r.name] == ["archive", "expire", "old-versions"]
     error_message = "one rule for each thing"
+  }
+
+  assert {
+    condition     = azurerm_storage_management_policy.this[0].rule[0].filters[0].blob_types == toset(["blockBlob"])
+    error_message = "only block blobs can be archived"
+  }
+  assert {
+    condition     = azurerm_storage_management_policy.this[0].rule[1].filters[0].blob_types == toset(["blockBlob", "appendBlob"])
+    error_message = "expiry must reach block and append blobs"
+  }
+  assert {
+    condition     = azurerm_storage_management_policy.this[0].rule[2].filters[0].blob_types == toset(["blockBlob", "appendBlob"])
+    error_message = "old versions of block and append blobs must go"
+  }
+
+  assert {
+    condition = (azurerm_storage_management_policy.this[0].rule[0].actions[0].base_blob[0].tier_to_archive_after_days_since_modification_greater_than == 90
+    && azurerm_storage_management_policy.this[0].rule[1].actions[0].base_blob[0].delete_after_days_since_modification_greater_than == 91)
+    error_message = "archive after 90 days and delete after 91"
   }
 }
 
