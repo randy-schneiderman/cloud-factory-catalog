@@ -4,3 +4,5 @@ test = ["pytest>=8", "PyYAML>=6,<7", "jsonschema>=4.20,<5"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Names each skipped test, such as an item that is not where the tests look for it.
+addopts = "-rs"
