@@ -42,7 +42,7 @@ an empty home folder, so it cannot read a stored login.
 
 ```sh
 # every day: one cloud, or one item with -k <name>
-python3 -m pytest -q tests/test_items.py tests/test_chain.py -k aws
+python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py -k aws
 
 # before a merge: everything
 python3 -m pytest -q
@@ -86,10 +86,12 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
    ```
 
    Without the second one, a `time_sleep` really waits.
-3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py -k <name>`.
+3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py -k <name>`.
 
 Repeat every rule of a setting in `item.yaml` as a `validation` of the variable. A value that
-comes from another item's output is unknown when the factory checks the spec.
+comes from another item's output is unknown when the factory checks the spec. Every integer setting
+needs a whole-number validation, such as `floor(var.port) == var.port`, since Terraform's `number`
+accepts 1.5.
 
 ### Settings every cloud shares
 
@@ -101,9 +103,19 @@ the same default, and none to a required one.
 A setting your cloud alone has is fine if its description starts with `azure only:`, `aws only:` or
 `gcp only:`.
 
-`python3 -m pytest -q -rs tests/test_shared.py` checks this and names the items that are not there
-yet. It reads the defaults with `terraform console`, from `variables.tf` alone, so a `validation`
-there may not use a local or anything else declared in another file.
+`python3 -m pytest -q tests/test_shared.py` checks this and names the items that are not there
+yet. It also tries values on every setting of an item, shared or not: each one `item.yaml` refuses
+must be refused by a `validation`, and each one it accepts must pass. Both checks use
+`terraform console` on `variables.tf` alone, so a `validation` there may not use a local or anything
+else declared in another file.
+
+The values are made from the schema. Where none of them breaks it, the test says so: list your own,
+some refused and some accepted, in the item's `tests/candidates.yaml`. It helps for any pattern of
+your own, since a `validation` that is too strict only shows with a value that should pass:
+
+```yaml
+kubernetes_version: ["1.31", "2.0"]
+```
 
 ### Add a cloud's shared parts
 
