@@ -1,0 +1,12 @@
+schema: catalog-item/v1
+item: gcp/foundation
+tier: solution
+version: 0.1.0
+fits: The folder hierarchy and the company's own organization policies, run by the factory
+needs_network: false
+uses: []
+outputs: [place_ids]
+settings:
+  type: object
+  additionalProperties: false
+  properties: {}
