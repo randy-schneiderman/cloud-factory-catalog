@@ -28,7 +28,10 @@ You need:
 
 - Linux or macOS, git and Python 3.11 or later with `pytest`, `PyYAML` and `jsonschema`. With
   pip 25.1 or later: `python3 -m pip install --group test`
-- Terraform 1.11 or later on the `PATH`, or its full path in `TERRAFORM`
+- Terraform 1.11 or later on the `PATH`, or its full path in `TERRAFORM`. If `terraform`
+  on your `PATH` is a version manager's shim, such as that of tfenv or asdf, set `TERRAFORM` to the
+  real program: the shim may look for its settings in your home folder, which most commands do not
+  see
 - the factory's repo beside this one, as `../cloud-factory`, or the path of its `src` folder in
   `CLOUD_FACTORY_SRC`
 - access to `registry.terraform.io`, to fetch the providers
@@ -145,14 +148,17 @@ Each solution and blueprint for teams is used twice in one boundary, with the se
   `identifier`, `service_name`, `account_id`, `secret_id`, `dataset_id`, `repository_id`,
   `role_id`, `workload_identity_pool_id`, `final_snapshot_identifier`, `family` (not of a
   parameter group), `cluster_identifier`, `function_name` and `custom_subdomain_name`
-- a resource has exactly the same settings in both uses
+- a resource has exactly the same settings in both uses. If it has no name, put the name in its
+  description
+- the item has a `google_*_iam_binding` or `google_*_iam_policy`, which takes away access that
+  others were given. Use `google_*_iam_member`. `names.yaml` cannot exempt these
 
 Not checked:
 
 - a name that is not known at plan time, such as one built from another resource's ID
 - the settings of a resource that waits for such a value, though its name still is
-- `time_*`, `random_*`, `google_project_service` and gcp's `google_*_iam_member`, `_binding` and
-  `_policy`, which two uses may repeat
+- `time_*`, `random_*`, `google_project_service` and `google_*_iam_member`, which two uses may
+  repeat
 
 `<cloud>/names.yaml` adjusts this:
 

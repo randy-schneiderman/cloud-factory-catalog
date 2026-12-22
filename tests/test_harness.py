@@ -153,8 +153,6 @@ def test_a_named_policy_is_checked(tmp_path):
 
 @pytest.mark.parametrize("resource,settings", (
     ("google_project_iam_member", {"role": "roles/viewer"}),
-    ("google_storage_bucket_iam_binding", {"bucket": "x"}),
-    ("google_project_iam_policy", {"project": "x"}),
     ("google_project_service", {"service": "run.googleapis.com"}),
     ("time_sleep", {"create_duration": "60s"}),
     ("random_id", {"byte_length": 4}),
@@ -175,9 +173,27 @@ def test_a_cloud_can_widen_and_narrow_the_check(tmp_path):
                    names) == ["label x: module.one.a_thing.this, module.two.a_thing.this"]
 
 
-def test_a_misspelled_list_of_names_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="aws/names.yaml: nestd"):
-        clashes(tmp_path, "a_thing", {}, {}, "nestd: {}\n")
+@pytest.mark.parametrize("names", ("", "nested: { google_project_iam_binding: the project }\n"))
+@pytest.mark.parametrize("kind", ("google_project_iam_binding", "google_storage_bucket_iam_policy"))
+def test_a_grant_that_replaces_others_is_always_reported(tmp_path, kind, names):
+    member = kind.rpartition("_")[0] + "_member"
+    assert clashes(tmp_path, kind, {"role": "a"}, {"role": "b"}, names) == [
+        f"module.{use}.{kind}.this: takes away access that others were given; use {member}"
+        for use in ("one", "two")]
+
+
+@pytest.mark.parametrize("names,problem", (
+    ("nestd: {}", "nestd: is not known; use only nested and also"),
+    ("nested:", "nested: must be a map of resource type to what its name is unique in"),
+    ("nested: [a_database]", "nested: must be a map"),
+    ("nested: { a_database: }", "nested: must be a map"),
+    ("also:", "also: must be a list of setting names"),
+    ("also: key", "also: must be a list"),
+    ("also: [1]", "also: must be a list"),
+))
+def test_a_wrong_names_file_is_refused(tmp_path, names, problem):
+    with pytest.raises(ValueError, match=f"aws/names.yaml: {problem}"):
+        clashes(tmp_path, "a_thing", {}, {}, names + "\n")
 
 
 # ---- run_item ----
@@ -311,6 +327,7 @@ def test_the_chain_tests_find_faults(stub_runs):
     assert "2 failed" in done.stdout
     assert "assert ['url'] == []" in done.stdout
     assert "gcp/names.yaml" in done.stdout
+    assert "If it has no name, put the name in its description." in done.stdout
     both = "module.one.{0}.this, module.two.{0}.this"
     for problem in ("account_id acme-orders-dev-fixed: " + both.format("google_service_account"),
                     "role_id ordersReader: " + both.format("google_project_iam_custom_role"),
