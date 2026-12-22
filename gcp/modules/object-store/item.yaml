@@ -1,0 +1,15 @@
+schema: catalog-item/v1
+item: gcp/object-store
+tier: module
+version: 0.1.0
+fits: A private, versioned Cloud Storage bucket in the boundary's region
+needs_network: false
+uses: []
+outputs: [bucket, url]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name: {type: string, description: "gcp only: the resource part of the bucket name"}
+    archive_after_days: {type: integer, minimum: 1, description: "gcp only: move objects to ARCHIVE after this many days"}
+  required: [name]

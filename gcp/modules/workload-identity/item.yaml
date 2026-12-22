@@ -1,0 +1,15 @@
+schema: catalog-item/v1
+item: gcp/workload-identity
+tier: module
+version: 0.1.0
+fits: A service account for one workload, with project roles
+needs_network: false
+uses: []
+outputs: [email, member]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name: {type: string, description: "gcp only: the resource part of the account ID"}
+    project_roles: {type: array, items: {type: string}, default: [], description: "gcp only: roles granted on the project"}
+  required: [name]
