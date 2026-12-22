@@ -1,6 +1,8 @@
 module "bucket_name" {
-  source     = "../names"
-  pattern    = var.context.naming.pattern
+  source = "../names"
+  # Bucket names are shared by everyone, so each carries a hash of its project ID. It is part of
+  # the full name, so a cut name still differs between projects.
+  pattern    = "${var.context.naming.pattern}-${substr(sha256(var.context.boundary.cloud_id), 0, 6)}"
   name       = var.name
   max_length = 63
 }
@@ -29,6 +31,27 @@ resource "google_storage_bucket" "this" {
     retention_duration_seconds = 30 * 24 * 60 * 60
   }
 
+  lifecycle_rule {
+    action {
+      type = "AbortIncompleteMultipartUpload"
+    }
+    condition {
+      age        = 7
+      with_state = "ANY"
+    }
+  }
+
+  # Old versions only. Soft delete then keeps them 30 days more.
+  lifecycle_rule {
+    action {
+      type = "Delete"
+    }
+    condition {
+      days_since_noncurrent_time = 30
+      with_state                 = "ARCHIVED"
+    }
+  }
+
   dynamic "lifecycle_rule" {
     for_each = var.archive_after_days == null ? [] : [var.archive_after_days]
 
@@ -38,8 +61,30 @@ resource "google_storage_bucket" "this" {
         storage_class = "ARCHIVE"
       }
       condition {
-        age = lifecycle_rule.value
+        age        = lifecycle_rule.value
+        with_state = "LIVE"
       }
+    }
+  }
+
+  dynamic "lifecycle_rule" {
+    for_each = var.expire_after_days == null ? [] : [var.expire_after_days]
+
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        age        = lifecycle_rule.value
+        with_state = "LIVE"
+      }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", module.bucket_name.value))
+      error_message = "The bucket name ${module.bucket_name.value} is not valid: use 3 to 63 lower-case letters, digits and hyphens, starting and ending with a letter or digit. Check name and the company's naming pattern."
     }
   }
 

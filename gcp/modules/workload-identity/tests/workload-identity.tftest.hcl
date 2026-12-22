@@ -17,7 +17,7 @@ run "account" {
   }
 
   assert {
-    condition     = google_service_account.this.account_id == "acme-orders-dev-api" && google_service_account.this.project == "acme-orders-dev"
+    condition     = google_service_account.this.account_id == "acme-orders-dev-api" && google_service_account.this.project == "acme-orders-dev" && google_service_account.this.create_ignore_already_exists == null
     error_message = "the service account must be named by the pattern, in the boundary's project"
   }
 
@@ -78,4 +78,50 @@ run "short_name" {
     condition     = google_service_account.this.account_id == "api-14c252"
     error_message = "a short ID must be lengthened to a valid one"
   }
+}
+
+run "refuses_owner" {
+  command = plan
+
+  variables {
+    project_roles = ["roles/cloudsql.client", "roles/owner"]
+  }
+
+  expect_failures = [var.project_roles]
+}
+
+run "refuses_editor" {
+  command = plan
+
+  variables {
+    project_roles = ["roles/cloudsql.client", "roles/editor"]
+  }
+
+  expect_failures = [var.project_roles]
+}
+
+run "refuses_iam" {
+  command = plan
+
+  variables {
+    project_roles = ["roles/cloudsql.client", "roles/iam.serviceAccountUser"]
+  }
+
+  expect_failures = [var.project_roles]
+}
+
+# factory-* names are the factory's own, such as the deploy identity.
+run "refuses_factory" {
+  command = plan
+
+  variables {
+    name = "factory-deploy"
+    context = {
+      boundary = { cloud = "gcp", id = "acme-orders-dev", cloud_id = "acme-orders-dev", app = "orders", env = "dev", region = "us-east1" }
+      naming   = { pattern = "{resource}" }
+      tags     = {}
+    }
+  }
+
+  expect_failures = [google_service_account.this]
 }

@@ -12,4 +12,5 @@ settings:
   properties:
     name: {type: string, description: "gcp only: the resource part of the bucket name"}
     archive_after_days: {type: integer, minimum: 1, description: "gcp only: move objects to ARCHIVE after this many days"}
+    expire_after_days: {type: integer, minimum: 1, description: "gcp only: delete current objects after this many days, more than archive_after_days"}
   required: [name]

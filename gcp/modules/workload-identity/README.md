@@ -6,12 +6,12 @@ A service account for one workload, with the project roles it needs. It has no k
 |---|---|
 | `context` | as the factory passes it to an item |
 | `name` | the resource part of the account ID |
-| `project_roles` | roles granted on the project. Default none |
+| `project_roles` | roles granted on the project. Default none. `roles/owner`, `roles/editor` and `roles/iam.*` are refused |
 
 Outputs: `email`, and `member` (`serviceAccount:<email>`).
 
 - The account ID follows the naming pattern, cut to 30 characters by `gcp/names`. One shorter
-  than 6 characters gets `-` and a 6-character hash.
+  than 6 characters gets `-` and a 6-character hash. One that starts with `factory` is refused.
 - It enables the IAM and Resource Manager APIs and leaves them on at destroy.
 - Grants use `google_project_iam_member`, so nobody else's access is touched.
 - A project role covers every resource of its kind in the project. Grant a role on the one

@@ -25,6 +25,14 @@ resource "google_service_account" "this" {
   project    = local.project
   account_id = local.account_id
 
+  # create_ignore_already_exists stays unset: it would adopt an account that someone else made.
+  lifecycle {
+    precondition {
+      condition     = !startswith(local.account_id, "factory")
+      error_message = "The service account ID ${local.account_id} starts with factory, which is kept for the factory's own accounts. Choose another name."
+    }
+  }
+
   depends_on = [google_project_service.this]
 }
 

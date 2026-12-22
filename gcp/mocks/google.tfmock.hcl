@@ -1,5 +1,9 @@
 # Realistic values for what the simulated google provider computes, shared by the tests of every
 # gcp item. All IDs are invented. Anything not listed here is random text.
+#
+# Every resource of a type gets the same values: all service accounts share one email, and the
+# google_project resource and data source share one number. A test with two of either must give
+# them different values with override_resource or override_data.
 
 mock_resource "google_project" {
   defaults = {
