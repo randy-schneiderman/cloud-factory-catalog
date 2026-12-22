@@ -299,10 +299,10 @@ _NAME_SETTINGS = ("name", "bucket", "identifier", "service_name", "account_id", 
                   "dataset_id", "repository_id", "role_id", "workload_identity_pool_id",
                   "final_snapshot_identifier", "family", "cluster_identifier", "function_name",
                   "custom_subdomain_name")
-# Types that two uses may well repeat. A grant on gcp has no name; aws_iam_policy has, and is not
-# one of these.
-_MAY_REPEAT = re.compile(r"(time|random)_.*|google_project_service"
-                         r"|google_.*_iam_(member|binding|policy)")
+# Types that two uses may well repeat.
+_MAY_REPEAT = re.compile(r"(time|random)_.*|google_project_service|google_.*_iam_member")
+# Grants on gcp that take away access anyone else was given. aws_iam_policy is no grant.
+_REPLACES_ACCESS = re.compile(r"(google_.*_iam)_(binding|policy)")
 
 
 def _name_rules(cloud: str, catalog: Path) -> tuple[set[str], tuple[str, ...]]:
@@ -313,7 +313,14 @@ def _name_rules(cloud: str, catalog: Path) -> tuple[set[str], tuple[str, ...]]:
     if unknown:
         raise ValueError(f"{cloud}/names.yaml: {', '.join(sorted(unknown))}: is not known; use "
                          "only nested and also")
-    return set(rules.get("nested", {})), (*_NAME_SETTINGS, *rules.get("also", []))
+    nested, also = rules.get("nested", {}), rules.get("also", [])
+    if not (isinstance(nested, dict) and all(isinstance(why, str) for why in nested.values())):
+        raise ValueError(f"{cloud}/names.yaml: nested: must be a map of resource type to what its "
+                         "name is unique in, such as `a_database: the server`")
+    if not (isinstance(also, list) and all(isinstance(setting, str) for setting in also)):
+        raise ValueError(f"{cloud}/names.yaml: also: must be a list of setting names, such as "
+                         "`[workspace_name]`")
+    return set(nested), (*_NAME_SETTINGS, *also)
 
 
 def _waits_for_an_argument(unknown, block: dict) -> bool:
@@ -342,14 +349,21 @@ def _any_true(value) -> bool:
 def repeated_names(plan: dict, cloud: str, catalog: Path = CATALOG) -> list[str]:
     """What would clash in a plan that uses one item more than once, with the resources it is
     about: a name that resources of one type share, and resources that are the same in two uses.
+    Grants that take away others' access are always reported.
 
     Only what is known at plan time can be compared.
     """
     nested, settings = _name_rules(cloud, catalog)
-    names, same = {}, {}
+    names, same, problems = {}, {}, []
     for resource in plan.get("resource_changes", []):
         kind, address = resource["type"], resource["address"]
-        if resource["mode"] != "managed" or kind in nested or _MAY_REPEAT.fullmatch(kind):
+        if resource["mode"] != "managed":
+            continue
+        if grant := _REPLACES_ACCESS.fullmatch(kind):
+            problems.append(f"{address}: takes away access that others were given; use "
+                            f"{grant[1]}_member")
+            continue
+        if kind in nested or _MAY_REPEAT.fullmatch(kind):
             continue
         change = resource["change"]
         for setting in settings:
@@ -364,8 +378,8 @@ def repeated_names(plan: dict, cloud: str, catalog: Path = CATALOG) -> list[str]
             inside = address.split(".", 2)[2]
             values = json.dumps(change["after"], sort_keys=True)
             same.setdefault((inside, values), []).append(address)
-    problems = [f"{setting} {value}: {', '.join(addresses)}"
-                for (_, setting, value), addresses in names.items() if len(addresses) > 1]
+    problems += [f"{setting} {value}: {', '.join(addresses)}"
+                 for (_, setting, value), addresses in names.items() if len(addresses) > 1]
     named = {address for addresses in names.values() if len(addresses) > 1
              for address in addresses}
     return problems + [f"the same settings: {', '.join(addresses)}" for addresses in same.values()

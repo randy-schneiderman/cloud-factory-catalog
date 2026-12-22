@@ -45,8 +45,9 @@ def test_same_item_twice(cloud, item, twice_runs):
     assert set(run.outputs) == {"one", "two"}
     assert not run.repeated_names, "\n".join([
         "two uses of this item clash:", *run.repeated_names,
-        "Give each resource a name with the setting `name` in it. If a name only has to be unique "
-        f"inside another resource, list its type in {cloud}/names.yaml."])
+        "Give each resource a name with the setting `name` in it. If it has no name, put the name "
+        "in its description. If a name only has to be unique inside another resource, list its "
+        f"type in {cloud}/names.yaml."])
 
 
 @pytest.mark.parametrize("cloud", CLOUDS)
