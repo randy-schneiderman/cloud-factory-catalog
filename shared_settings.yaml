@@ -1,0 +1,184 @@
+# Settings and outputs that are the same on every cloud. tests/test_shared.py checks each item
+# against this. Copy an item's settings into its item.yaml as they stand.
+
+api-postgres:
+  tier: solution
+  settings:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "api"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 35
+      default: 7
+    high_availability:
+      type: boolean
+      description: "Whether the database has a standby that takes over if it fails."
+      default: false
+  required: [image]
+  outputs: [url, database_host, database_name, service_identity]
+
+vm-backup:
+  tier: solution
+  settings:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+  required: []
+  outputs: [instance_id, private_ip, instance_identity]
+
+kubernetes-service:
+  tier: solution
+  settings:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "cluster"
+    namespace:
+      type: string
+      description: "Kubernetes namespace of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "default"
+    service_account:
+      type: string
+      description: "Kubernetes service account of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "app"
+  required: []
+  outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
+
+data-landing-zone:
+  tier: blueprint
+  settings:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "data"
+    archive_after_days:
+      type: integer
+      description: "Days after which files in landing storage move to an archive class."
+      minimum: 30
+      maximum: 3650
+      default: 90
+  required: []
+  outputs: [landing_storage, curated_storage, warehouse]
+
+private-ai-docs:
+  tier: blueprint
+  settings:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "docs"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+  required: [image]
+  outputs: [url, documents_storage, service_identity]
