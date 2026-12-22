@@ -54,6 +54,7 @@ git ignores. `terraform init` runs one at a time, also when two test runs share 
 |---|---|
 | `test_items.py` | each item's format check, `validate` and own tests; the factory's check of every `item.yaml` |
 | `test_chain.py` | foundation, account, boundary, handoff and app in order, each fed by the one before |
+| `test_shared.py` | each solution and blueprint against [`shared_settings.yaml`](#settings-every-cloud-shares) |
 | `test_harness.py` | the harness itself, on `sample_item/` and on small stand-in items from `stubs.py`. The stand-ins of a cloud are skipped once it has its own `boundary` |
 
 ## Add an item
@@ -86,6 +87,20 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
 
 Repeat every rule of a setting in `item.yaml` as a `validation` of the variable. A value that
 comes from another item's output is unknown when the factory checks the spec.
+
+### Settings every cloud shares
+
+`shared_settings.yaml` lists the settings and outputs of the solutions and blueprints for teams,
+which are the same on every cloud. Copy an item's `settings` into the `properties` of its
+`item.yaml` as they stand, with its `required` and `outputs`. Give each variable in `variables.tf`
+the same default, and none to a required one.
+
+A setting your cloud alone has is fine if its description starts with `azure only:`, `aws only:` or
+`gcp only:`.
+
+`python3 -m pytest -q -rs tests/test_shared.py` checks this and names the items that are not there
+yet. It reads the defaults with `terraform console`, from `variables.tf` alone, so a `validation`
+there may not use a local or anything else declared in another file.
 
 ### Add a cloud's shared parts
 
