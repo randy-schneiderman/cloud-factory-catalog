@@ -18,7 +18,8 @@ afterwards.
 | `admin_role` | `arn:aws:iam::<cloud_id>:role/FactoryAdmin`, the role the factory assumes |
 | `enforced_by` | `cloud` or `pipeline` for each guardrail |
 
-All three are `null` until every policy is attached, so a run that failed halfway hands nothing on.
+A first run that fails before every policy is attached hands on none of them. If a later run fails to
+change a policy, `enforced_by` keeps what it said before: a guardrail AWS never got is not claimed.
 
 **Nothing here is proven live.** How AWS treats each action and condition key comes from its
 documentation and from other people's reports. Try every statement in a test account first.
@@ -57,22 +58,25 @@ root user is bound like anyone else.
 | Statement | When | Stops |
 |---|---|---|
 | `Regions` | always | every action outside `allowed_regions`, global services aside |
-| `Factory` | always | leaving the organization, accepting an invitation to another, closing the account from inside |
+| `RegionsKey`, `RegionsSecret` | always | copying a KMS key or a secret to a region outside `allowed_regions` |
+| `Factory` | always | leaving the organization, accepting an invitation to another, closing the account from inside, switching regions on or off |
 | `FactoryRoles` | always | everything but reading on `FactoryAdmin`, `factory-deploy`, the policy `factory-permissions-boundary` and the GitHub sign-in provider: change, delete, assume, pass |
-| `PublicIp` | `public_ip` is `denied` | making, receiving or associating an Elastic IP; NAT gateways; CloudFront distributions; Lambda function URLs; Global Accelerator; Lightsail |
-| `PublicIpInterface` | same | starting an instance with a public address, or adding one to a network interface |
+| `PublicIp` | `public_ip` is `denied` | making, receiving or associating an Elastic IP; NAT gateways; attaching an internet gateway; making a default VPC; loosening VPC Block Public Access; CloudFront distributions; Lambda function URLs; Global Accelerator; Lightsail |
+| `PublicIpInterface` | same | starting an instance that asks for a public address. Adding one to a network interface later only if AWS sends the key there, which is not confirmed |
 | `PublicIpDefault` | same | a load balancer, of either API, that does not ask to be `internal`; an EKS cluster that does not switch its public endpoint off |
 | `PublicIpCluster` | same | switching a cluster's public endpoint on |
 | `PublicIpDatabase` | same | an RDS or Aurora instance marked public |
-| `PublicIpTask` | same | ECS services and tasks with a public address |
-| `Keys` | `identity_keys` is `denied` | IAM users, access keys, service-specific credentials, signing certificates |
+| `PublicIpTask` | same | ECS services with a public address. Single tasks only if AWS sends the key there, which is not confirmed |
+| `PublicIpApi` | same | HTTP and WebSocket APIs in API Gateway, which cannot be private |
+| `PublicIpRestApi`, `PublicIpRestApiChange` | same | a REST API in API Gateway that does not ask to be `PRIVATE`, or is changed to another type |
+| `Keys` | `identity_keys` is `denied` | IAM users, access keys, console passwords, service-specific credentials, signing certificates |
 | `Encryption` | `encryption_at_rest` is `required` | making or attaching an unencrypted EBS volume, also with an instance |
 | `EncryptionDatabase`, `EncryptionCluster` | same | an RDS instance or Aurora, RDS, DocumentDB or Neptune cluster without encryption |
 | `EncryptionDefault` | same | an EFS file system without encryption; switching off default EBS encryption |
 | `Trail` | `audit_logs` is `central` | stopping, changing, deleting or pre-empting the trail `factory-audit` |
 
 Some calls must say what they want, because AWS's default is the unsafe one or because it is not
-known what AWS checks when they do not. Set, in every item: `internal` on load balancers,
+known what AWS checks when they do not. Set, in every item: `internal` on load balancers, `PRIVATE` on REST APIs,
 `endpoint_public_access = false` on clusters, `encrypted = true` on volumes and file systems, and
 `storage_encrypted = true` on databases and clusters.
 
@@ -81,32 +85,43 @@ restricts nothing.
 
 ## What stays open
 
-**A public website needs a `public_ip` exception.** Without one, these are not stopped:
+**A public website needs a `public_ip` exception.**
 
-- API Gateway, and other services whose endpoints are public by nature
-- a public address given by a subnet that assigns them, when the request does not say. Switch that
-  off on every shared subnet
-- instances that AWS starts under its own service-linked roles, which no SCP binds: Auto Scaling
-  groups, EC2 fleets, spot requests. AWS checks the caller when a group is made, but a launch
-  template may change later
-- IPv6 addresses, which are public by nature
-- RDS changes for which AWS does not send `rds:PubliclyAccessible`. It is documented for creating
-  an instance; for others it is not confirmed. The same goes for `ModifyNetworkInterfaceAttribute`,
-  and for ECS calls other than `CreateService`
-- Redshift, MSK, OpenSearch, Amazon MQ and other services with a public option of their own
+The default VPC is the weak point: a new account has one in every region, with subnets that hand out
+public addresses, and an instance that names no subnet goes there. The SCP does not stop that
+launch. What does is **VPC Block Public Access, which `boundary` switches on** in every allowed
+region. It cuts the account's own VPCs off from internet gateways in both directions, also for what
+AWS starts under its own roles and for IPv6. The SCP only keeps anyone from loosening it. Until
+`boundary` has run, nothing blocks the default VPC; until then nobody has write access either.
+
+It does not reach the subnets the company shares: those follow the setting of the account that owns
+them. So **the company switches off automatic public addresses on every subnet it shares**, and
+shares none with a route to an internet gateway, or sets VPC Block Public Access in its network
+account.
+
+Still open with `public_ip` `denied`:
+
+- a public address, without a way in, on an instance that did not ask for one. Asking is refused;
+  leaving the choice to the subnet is not
+- Redshift, MSK, OpenSearch, Amazon MQ and other services with a public option of their own. Those
+  that live outside a VPC are not reached by VPC Block Public Access either
+- making an existing database or container service public, if AWS does not send the key there. Only
+  creating them is documented. In the account's own VPCs, VPC Block Public Access still covers it
 - anything made public before the guardrail applied, such as while an exception was in force
 
-A public address is of no use in a subnet without a route to an internet gateway. The company owns
-the network, so that is the stronger control.
+The API Gateway key, `apigateway:Request/EndpointType`, comes from AWS's service reference and is not
+proven live.
 
 Other guardrails:
 
 - `allowed_regions`: global services work everywhere, and CloudFront caches worldwide. A call in an
-  allowed region can still copy data out: DynamoDB global tables, replicas of secrets and KMS keys,
-  ECR replication, and, if `us-east-1` is allowed, a bucket created through its endpoint for
-  another region. A certificate for CloudFront needs `us-east-1` to be allowed. Bedrock's
-  cross-region inference works only if every region it may use is allowed; its global profiles
-  never do.
+  allowed region can still copy data out: DynamoDB global tables, ECR replication, and, if
+  `us-east-1` is allowed, a bucket created through its endpoint for another region.
+  - Some things need `us-east-1` to be allowed: a certificate for CloudFront, and some billing
+    services, such as Savings Plans, Cost Optimization Hub and consolidated billing. Without it a
+    `billing_reader` does not see those.
+  - Bedrock's cross-region inference works only if every region it may use is allowed. Its global
+    profiles never do.
 - `public_storage`: S3 only. Not public EBS or RDS snapshots, AMIs or public ECR.
 - `identity_keys`: users and keys that already exist keep working. Not IAM Roles Anywhere.
 - `encryption_at_rest`: not Redshift, ElastiCache or OpenSearch, nor a database restored from an
@@ -132,7 +147,8 @@ Other guardrails:
 
 ## Limits
 
-- The SCP is about 5,050 characters with 20 regions. AWS allows 10,240, and ten SCPs on an account.
+- The SCP is about 7,200 characters with 20 regions. AWS allows 10,240, and ten SCPs on an account.
+  Its tests stop at 8,000.
 - A company SCP on an OU above also binds `FactoryAdmin`. Exempt it there.
 - Permission set names carry only 6 characters of a hash. Two boundaries that share them make the
   second apply fail; it never changes the first.

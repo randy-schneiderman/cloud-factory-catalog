@@ -74,11 +74,6 @@ run "account" {
     )
     error_message = "the account is named by the boundary, placed at place_id, has the role FactoryAdmin and is never closed"
   }
-
-  assert {
-    condition     = output.cloud_id == "222233334444" && output.admin_role == "arn:aws:iam::222233334444:role/FactoryAdmin"
-    error_message = "the outputs must name the new account, not the management account"
-  }
 }
 
 run "default" {
@@ -118,8 +113,9 @@ run "default" {
 
   assert {
     condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s.Sid] == [
-      "Regions", "Factory", "FactoryRoles",
+      "Regions", "RegionsKey", "RegionsSecret", "Factory", "FactoryRoles",
       "PublicIp", "PublicIpInterface", "PublicIpDefault", "PublicIpCluster", "PublicIpDatabase", "PublicIpTask",
+      "PublicIpApi", "PublicIpRestApi", "PublicIpRestApiChange",
       "Keys",
       "Encryption", "EncryptionDatabase", "EncryptionCluster", "EncryptionDefault",
       "Trail",
@@ -127,21 +123,21 @@ run "default" {
     error_message = "the policy must hold the statements of all six groups"
   }
 
-  # The older limit of AWS. Today's is 10240.
+  # AWS allows 10240. This leaves room for more regions and statements.
   assert {
-    condition     = length(aws_organizations_policy.guardrails.content) < 5120
-    error_message = "with 20 regions the policy must stay under 5120 characters: ${length(aws_organizations_policy.guardrails.content)}"
+    condition     = length(aws_organizations_policy.guardrails.content) < 8000
+    error_message = "with 20 regions the policy must stay under 8000 characters: ${length(aws_organizations_policy.guardrails.content)}"
   }
 
   assert {
-    condition = output.enforced_by == {
-      allowed_regions    = "cloud"
-      public_ip          = "cloud"
-      public_storage     = "cloud"
-      identity_keys      = "cloud"
-      encryption_at_rest = "cloud"
-      audit_logs         = "cloud"
-      required_tags      = "pipeline"
+    condition = local.enforced == {
+      allowed_regions    = true
+      public_ip          = true
+      public_storage     = true
+      identity_keys      = true
+      encryption_at_rest = true
+      audit_logs         = true
+      required_tags      = false
     }
     error_message = "every guardrail but required_tags is enforced by the cloud"
   }
@@ -159,18 +155,57 @@ run "exempt" {
   }
 }
 
+# Each statement is compared whole: an action, resource or condition more or less would change what
+# it stops.
 run "regions" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        s.Resource == "*" && s.Condition.StringNotEquals == { "aws:RequestedRegion" = ["us-east-1", "eu-west-1"] } &&
-        length(setsubtract(["iam:*", "sts:*", "organizations:*", "route53:*", "cloudfront:*", "support:*", "health:*", "budgets:*", "ce:*", "cur:*"], s.NotAction)) == 0 &&
-        length(setintersection(["*", "ec2:*", "s3:*", "kms:*", "rds:*", "acm:*"], s.NotAction)) == 0
-      ) if s.Sid == "Regions"
-    ])
-    error_message = "everything but the global services is denied outside allowed_regions"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "Regions"] == [{
+      Sid    = "Regions"
+      Effect = "Deny"
+      NotAction = [
+        "account:*", "artifact:*", "aws-marketplace:*", "billing:*", "budgets:*", "ce:*", "cloudfront:*", "cur:*",
+        "ec2:DescribeRegions", "freetier:*", "globalaccelerator:*", "health:*", "iam:*", "organizations:*",
+        "pricing:*", "route53:*", "route53domains:*", "s3:GetAccountPublic*", "s3:GetBucketLocation",
+        "s3:ListAllMyBuckets", "shield:*", "sts:*", "support:*", "trustedadvisor:*", "wafv2:*",
+      ]
+      Resource = "*"
+      Condition = {
+        ArnNotLike      = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        StringNotEquals = { "aws:RequestedRegion" = ["us-east-1", "eu-west-1"] }
+      }
+    }]
+    error_message = "everything but exactly these global services is denied outside allowed_regions"
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "RegionsKey"] == [{
+      Sid      = "RegionsKey"
+      Effect   = "Deny"
+      Action   = "kms:ReplicateKey"
+      Resource = "*"
+      Condition = {
+        ArnNotLike      = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        StringNotEquals = { "kms:ReplicaRegion" = ["us-east-1", "eu-west-1"] }
+      }
+    }]
+    error_message = "a key may not be copied to a region that is not allowed"
+  }
+
+  # ForAnyValue does not match a request that names no region.
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "RegionsSecret"] == [{
+      Sid      = "RegionsSecret"
+      Effect   = "Deny"
+      Action   = ["secretsmanager:CreateSecret", "secretsmanager:ReplicateSecretToRegions"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike                    = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        "ForAnyValue:StringNotEquals" = { "secretsmanager:AddReplicaRegions" = ["us-east-1", "eu-west-1"] }
+      }
+    }]
+    error_message = "a secret may not be copied to a region that is not allowed, and one without copies may be made"
   }
 }
 
@@ -178,28 +213,39 @@ run "factory" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        toset(s.Action) == toset(["organizations:LeaveOrganization", "organizations:AcceptHandshake", "account:CloseAccount"]) &&
-        s.Resource == "*" && keys(s.Condition) == ["ArnNotLike"]
-      ) if s.Sid == "Factory"
-    ])
-    error_message = "the account may not leave the organization or be closed from inside"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "Factory"] == [{
+      Sid    = "Factory"
+      Effect = "Deny"
+      Action = [
+        "organizations:LeaveOrganization", "organizations:AcceptHandshake", "account:CloseAccount",
+        "account:EnableRegion", "account:DisableRegion",
+      ]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
+    error_message = "the account may not leave the organization, be closed or change its regions from inside"
   }
 
   # Only reads, and the sign-in of the pipeline, are left out of the deny.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        toset(s.NotAction) == toset(["iam:Generate*", "iam:Get*", "iam:List*", "iam:Simulate*", "sts:AssumeRoleWithWebIdentity", "sts:TagSession"]) &&
-        toset(s.Resource) == toset([
-          "arn:aws:iam::222233334444:role/FactoryAdmin",
-          "arn:aws:iam::222233334444:role/factory-deploy",
-          "arn:aws:iam::222233334444:policy/factory-permissions-boundary",
-          "arn:aws:iam::222233334444:oidc-provider/token.actions.githubusercontent.com",
-        ]) && keys(s.Condition) == ["ArnNotLike"]
-      ) if s.Sid == "FactoryRoles"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "FactoryRoles"] == [{
+      Sid    = "FactoryRoles"
+      Effect = "Deny"
+      NotAction = [
+        "iam:Generate*", "iam:Get*", "iam:List*", "iam:Simulate*", "sts:AssumeRoleWithWebIdentity", "sts:TagSession",
+      ]
+      Resource = [
+        "arn:aws:iam::222233334444:role/FactoryAdmin",
+        "arn:aws:iam::222233334444:role/factory-deploy",
+        "arn:aws:iam::222233334444:policy/factory-permissions-boundary",
+        "arn:aws:iam::222233334444:oidc-provider/token.actions.githubusercontent.com",
+      ]
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
     error_message = "the factory's own roles, policy and sign-in may only be read"
   }
 }
@@ -208,60 +254,138 @@ run "public_ip" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        length(setsubtract(["ec2:AllocateAddress", "ec2:AssociateAddress", "ec2:AcceptAddressTransfer", "lambda:CreateFunctionUrlConfig", "cloudfront:CreateDistribution*"], s.Action)) == 0 &&
-        s.Resource == "*" && keys(s.Condition) == ["ArnNotLike"]
-      ) if s.Sid == "PublicIp"
-    ])
-    error_message = "no elastic IP, function URL or public distribution may be made"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIp"] == [{
+      Sid    = "PublicIp"
+      Effect = "Deny"
+      Action = [
+        "ec2:AcceptAddressTransfer", "ec2:AllocateAddress", "ec2:AssociateAddress", "ec2:AttachInternetGateway",
+        "ec2:CreateDefaultVpc", "ec2:CreateNatGateway", "ec2:CreateVpcBlockPublicAccessExclusion",
+        "ec2:ModifyVpcBlockPublicAccessExclusion", "ec2:ModifyVpcBlockPublicAccessOptions",
+        "cloudfront:CreateDistribution*", "globalaccelerator:Create*", "lambda:CreateFunctionUrlConfig", "lightsail:Create*",
+      ]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
+    error_message = "no Elastic IP, nothing that is always public, and no change to VPC Block Public Access"
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        contains(s.Action, "ec2:RunInstances") && s.Condition.Bool == { "ec2:AssociatePublicIpAddress" = "true" } &&
-        s.Resource == "*"
-      ) if s.Sid == "PublicIpInterface"
-    ])
-    error_message = "no instance may start with a public address"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpInterface"] == [{
+      Sid      = "PublicIpInterface"
+      Effect   = "Deny"
+      Action   = ["ec2:RunInstances", "ec2:ModifyNetworkInterfaceAttribute"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        Bool       = { "ec2:AssociatePublicIpAddress" = "true" }
+      }
+    }]
+    error_message = "no instance may ask for a public address"
   }
 
   # Both are public when the request does not say. StringNotEquals and ...IfExists match a request
   # without the key; StringEquals internet-facing or a plain Bool would let it through.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        toset(s.Action) == toset(["elasticloadbalancing:CreateLoadBalancer", "eks:CreateCluster"]) &&
-        s.Condition == {
-          ArnNotLike      = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
-          StringNotEquals = { "elasticloadbalancing:Scheme" = "internal" }
-          BoolIfExists    = { "eks:endpointPublicAccess" = "true" }
-        }
-      ) if s.Sid == "PublicIpDefault"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpDefault"] == [{
+      Sid      = "PublicIpDefault"
+      Effect   = "Deny"
+      Action   = ["elasticloadbalancing:CreateLoadBalancer", "eks:CreateCluster"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike      = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        StringNotEquals = { "elasticloadbalancing:Scheme" = "internal" }
+        BoolIfExists    = { "eks:endpointPublicAccess" = "true" }
+      }
+    }]
     error_message = "only an internal load balancer and a cluster with a private endpoint may be made"
   }
 
   # A plain Bool: any other change to a cluster must go through.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        s.Action == "eks:UpdateClusterConfig" && s.Condition.Bool == { "eks:endpointPublicAccess" = "true" } &&
-        toset(keys(s.Condition)) == toset(["ArnNotLike", "Bool"])
-      ) if s.Sid == "PublicIpCluster"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpCluster"] == [{
+      Sid      = "PublicIpCluster"
+      Effect   = "Deny"
+      Action   = "eks:UpdateClusterConfig"
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        Bool       = { "eks:endpointPublicAccess" = "true" }
+      }
+    }]
     error_message = "a cluster's endpoint may not be made public later"
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        s.Sid == "PublicIpDatabase" ? contains(s.Action, "rds:Create*") && s.Condition.Bool == { "rds:PubliclyAccessible" = "true" } :
-        contains(s.Action, "ecs:Create*") && s.Condition.Bool == { "ecs:auto-assign-public-ip" = "true" }
-      ) if contains(["PublicIpDatabase", "PublicIpTask"], s.Sid)
-    ])
-    error_message = "no public database and no public container task"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpDatabase"] == [{
+      Sid      = "PublicIpDatabase"
+      Effect   = "Deny"
+      Action   = ["rds:Create*", "rds:Modify*", "rds:Restore*"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        Bool       = { "rds:PubliclyAccessible" = "true" }
+      }
+    }]
+    error_message = "no public database"
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpTask"] == [{
+      Sid      = "PublicIpTask"
+      Effect   = "Deny"
+      Action   = ["ecs:Create*", "ecs:Update*", "ecs:RunTask", "ecs:StartTask"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        Bool       = { "ecs:auto-assign-public-ip" = "true" }
+      }
+    }]
+    error_message = "no container task with a public address"
+  }
+
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpApi"] == [{
+      Sid      = "PublicIpApi"
+      Effect   = "Deny"
+      Action   = ["apigateway:POST", "apigateway:PUT"]
+      Resource = "arn:aws:apigateway:*::/apis"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
+    error_message = "no HTTP or WebSocket API, made or imported"
+  }
+
+  # A REST API is public when the request does not say, so this one matches without the key.
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpRestApi"] == [{
+      Sid      = "PublicIpRestApi"
+      Effect   = "Deny"
+      Action   = "apigateway:POST"
+      Resource = "arn:aws:apigateway:*::/restapis"
+      Condition = {
+        ArnNotLike                            = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        "ForAnyValue:StringNotEqualsIfExists" = { "apigateway:Request/EndpointType" = "PRIVATE" }
+      }
+    }]
+    error_message = "only a private REST API may be made"
+  }
+
+  # Any other change to an API does not carry the key, and must go through.
+  assert {
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "PublicIpRestApiChange"] == [{
+      Sid      = "PublicIpRestApiChange"
+      Effect   = "Deny"
+      Action   = ["apigateway:PATCH", "apigateway:PUT"]
+      Resource = "arn:aws:apigateway:*::/restapis/*"
+      Condition = {
+        ArnNotLike                    = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        "ForAnyValue:StringNotEquals" = { "apigateway:Request/EndpointType" = "PRIVATE" }
+      }
+    }]
+    error_message = "a REST API may not be made public later"
   }
 }
 
@@ -270,45 +394,60 @@ run "encryption" {
 
   # On every resource, an encrypted volume from an unencrypted snapshot would be denied too.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        length(setsubtract(["ec2:CreateVolume", "ec2:RunInstances"], s.Action)) == 0 &&
-        s.Resource == "arn:aws:ec2:*:*:volume/*" && s.Condition.Bool == { "ec2:Encrypted" = "false" }
-      ) if s.Sid == "Encryption"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "Encryption"] == [{
+      Sid      = "Encryption"
+      Effect   = "Deny"
+      Action   = ["ec2:CreateVolume", "ec2:RunInstances", "ec2:AttachVolume"]
+      Resource = "arn:aws:ec2:*:*:volume/*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        Bool       = { "ec2:Encrypted" = "false" }
+      }
+    }]
     error_message = "unencrypted volumes are denied"
   }
 
   # An Aurora instance says it is unencrypted whatever its cluster is, so only its cluster counts.
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        s.Action == "rds:CreateDBInstance" && s.Resource == "arn:aws:rds:*:*:db:*" &&
-        s.Condition.BoolIfExists == { "rds:StorageEncrypted" = "false" } &&
-        s.Condition.StringNotLike == { "rds:DatabaseEngine" = ["aurora*", "docdb*", "neptune*"] }
-      ) if s.Sid == "EncryptionDatabase"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "EncryptionDatabase"] == [{
+      Sid      = "EncryptionDatabase"
+      Effect   = "Deny"
+      Action   = "rds:CreateDBInstance"
+      Resource = "arn:aws:rds:*:*:db:*"
+      Condition = {
+        ArnNotLike    = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        BoolIfExists  = { "rds:StorageEncrypted" = "false" }
+        StringNotLike = { "rds:DatabaseEngine" = ["aurora*", "docdb*", "neptune*"] }
+      }
+    }]
     error_message = "unencrypted database instances are denied, except in a cluster"
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        s.Action == "rds:CreateDBCluster" && s.Resource == "arn:aws:rds:*:*:cluster:*" &&
-        s.Condition.BoolIfExists == { "rds:StorageEncrypted" = "false" } &&
-        toset(keys(s.Condition)) == toset(["ArnNotLike", "BoolIfExists"])
-      ) if s.Sid == "EncryptionCluster"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "EncryptionCluster"] == [{
+      Sid      = "EncryptionCluster"
+      Effect   = "Deny"
+      Action   = "rds:CreateDBCluster"
+      Resource = "arn:aws:rds:*:*:cluster:*"
+      Condition = {
+        ArnNotLike   = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        BoolIfExists = { "rds:StorageEncrypted" = "false" }
+      }
+    }]
     error_message = "unencrypted database clusters are denied, Aurora included"
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        toset(s.Action) == toset(["ec2:DisableEbsEncryptionByDefault", "elasticfilesystem:CreateFileSystem"]) &&
-        s.Resource == "*" && s.Condition.BoolIfExists == { "elasticfilesystem:Encrypted" = "false" }
-      ) if s.Sid == "EncryptionDefault"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "EncryptionDefault"] == [{
+      Sid      = "EncryptionDefault"
+      Effect   = "Deny"
+      Action   = ["ec2:DisableEbsEncryptionByDefault", "elasticfilesystem:CreateFileSystem"]
+      Resource = "*"
+      Condition = {
+        ArnNotLike   = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+        BoolIfExists = { "elasticfilesystem:Encrypted" = "false" }
+      }
+    }]
     error_message = "unencrypted file systems are denied, also when the request does not say, and default volume encryption stays on"
   }
 }
@@ -317,21 +456,33 @@ run "keys_and_trail" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        length(setsubtract(["iam:CreateUser", "iam:CreateAccessKey"], s.Action)) == 0 && s.Resource == "*" && keys(s.Condition) == ["ArnNotLike"]
-      ) if s.Sid == "Keys"
-    ])
-    error_message = "no user and no access key may be created"
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "Keys"] == [{
+      Sid    = "Keys"
+      Effect = "Deny"
+      Action = [
+        "iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential",
+        "iam:UploadSigningCertificate",
+      ]
+      Resource = "*"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
+    error_message = "no user, and no lasting key or password of one, may be created"
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : (
-        length(setsubtract(["cloudtrail:StopLogging", "cloudtrail:DeleteTrail", "cloudtrail:UpdateTrail", "cloudtrail:Put*"], s.Action)) == 0 &&
-        s.Resource == "arn:aws:cloudtrail:*:222233334444:trail/factory-audit" && keys(s.Condition) == ["ArnNotLike"]
-      ) if s.Sid == "Trail"
-    ])
+    condition = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s if s.Sid == "Trail"] == [{
+      Sid    = "Trail"
+      Effect = "Deny"
+      Action = [
+        "cloudtrail:CreateTrail", "cloudtrail:DeleteTrail", "cloudtrail:Put*", "cloudtrail:StopLogging", "cloudtrail:UpdateTrail",
+      ]
+      Resource = "arn:aws:cloudtrail:*:222233334444:trail/factory-audit"
+      Condition = {
+        ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::222233334444:role/FactoryAdmin" }
+      }
+    }]
     error_message = "the trail factory-audit may not be stopped, changed or deleted, in any region"
   }
 }
@@ -379,7 +530,7 @@ run "exception" {
     error_message = "an exception for public_ip lifts the PublicIp statements and nothing else"
   }
   assert {
-    condition     = output.enforced_by.public_ip == "pipeline" && output.enforced_by.identity_keys == "cloud"
+    condition     = !local.enforced.public_ip && local.enforced.identity_keys
     error_message = "a value that restricts nothing is not enforced by the cloud"
   }
 }
@@ -402,7 +553,7 @@ run "all_lifted" {
   }
 
   assert {
-    condition     = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s.Sid] == ["Regions", "Factory", "FactoryRoles"]
+    condition     = [for s in jsondecode(aws_organizations_policy.guardrails.content).Statement : s.Sid] == ["Regions", "RegionsKey", "RegionsSecret", "Factory", "FactoryRoles"]
     error_message = "only the regions and the factory's own protection are left"
   }
   assert {
@@ -410,40 +561,28 @@ run "all_lifted" {
     error_message = "public_storage = allowed applies no S3 policy"
   }
   assert {
-    condition     = toset([for name, by in output.enforced_by : name if by == "cloud"]) == toset(["allowed_regions"])
+    condition     = toset([for name, by_aws in local.enforced : name if by_aws]) == toset(["allowed_regions"])
     error_message = "only allowed_regions is still enforced by the cloud"
   }
 }
 
-# A failed apply still writes the outputs it can work out. An attachment without an ID stands for
-# one that was not made.
-run "scp_not_attached" {
+# The hash is of older policies, as after a run that failed to update one.
+run "stale_policies" {
   command = plan
 
   override_resource {
-    target          = aws_organizations_policy_attachment.guardrails
+    target          = terraform_data.guarded
     override_during = plan
-    values          = { id = "" }
+    values          = { output = "hash of older policies" }
   }
 
   assert {
-    condition     = output.cloud_id == null && output.admin_role == null && output.enforced_by == null
-    error_message = "without its guardrails the account is not handed on"
+    condition     = alltrue([for name, by in output.enforced_by : by == "pipeline"]) && length(output.enforced_by) == 7
+    error_message = "nothing is claimed as enforced by AWS until today's policies are in place"
   }
-}
-
-run "storage_policy_not_attached" {
-  command = plan
-
-  override_resource {
-    target          = aws_organizations_policy_attachment.public_storage
-    override_during = plan
-    values          = { id = "" }
-  }
-
   assert {
-    condition     = output.cloud_id == null && output.admin_role == null && output.enforced_by == null
-    error_message = "without its S3 policy the account is not handed on"
+    condition     = output.cloud_id == "222233334444" && output.admin_role == "arn:aws:iam::222233334444:role/FactoryAdmin"
+    error_message = "the outputs must name the new account, not the management account"
   }
 }
 
@@ -539,7 +678,7 @@ run "tags" {
   command = plan
 
   assert {
-    condition     = output.enforced_by.required_tags == "pipeline"
+    condition     = !local.enforced.required_tags
     error_message = "nothing in AWS requires the tags"
   }
 }

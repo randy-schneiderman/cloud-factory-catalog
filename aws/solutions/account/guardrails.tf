@@ -4,6 +4,7 @@
 # Conditions on a key the request may not carry decide what happens then:
 # - Bool does not match: the call goes through.
 # - BoolIfExists, StringNotEquals and StringNotLike match: the call is denied.
+# - ForAnyValue: does not match, unless the operator ends in IfExists.
 locals {
   account_id = aws_organizations_account.this.id
   denied     = { for name in ["public_ip", "public_storage", "identity_keys"] : name => var.guardrails[name] == "denied" }
@@ -56,11 +57,37 @@ locals {
           StringNotEquals = { "aws:RequestedRegion" = var.guardrails.allowed_regions }
         })
       },
+      # A copy of a key or a secret is ordered in its own region, so the region of the call does not
+      # tell where the copy goes.
+      {
+        Sid      = "RegionsKey"
+        Effect   = "Deny"
+        Action   = "kms:ReplicateKey"
+        Resource = "*"
+        Condition = merge(local.exempt, {
+          StringNotEquals = { "kms:ReplicaRegion" = var.guardrails.allowed_regions }
+        })
+      },
+      {
+        Sid      = "RegionsSecret"
+        Effect   = "Deny"
+        Action   = ["secretsmanager:CreateSecret", "secretsmanager:ReplicateSecretToRegions"]
+        Resource = "*"
+        Condition = merge(local.exempt, {
+          "ForAnyValue:StringNotEquals" = { "secretsmanager:AddReplicaRegions" = var.guardrails.allowed_regions }
+        })
+      },
       # An account that leaves the organization, or is closed, drops every guardrail.
       {
-        Sid       = "Factory"
-        Effect    = "Deny"
-        Action    = ["organizations:LeaveOrganization", "organizations:AcceptHandshake", "account:CloseAccount"]
+        Sid    = "Factory"
+        Effect = "Deny"
+        Action = [
+          "organizations:LeaveOrganization",
+          "organizations:AcceptHandshake",
+          "account:CloseAccount",
+          "account:EnableRegion",
+          "account:DisableRegion",
+        ]
         Resource  = "*"
         Condition = local.exempt
       },
@@ -88,7 +115,9 @@ locals {
       },
     ] },
     { on = local.denied.public_ip, statements = [
-      # Lightsail servers, function URLs and CloudFront distributions are always public.
+      # `boundary` sets VPC Block Public Access, which cuts the account's own VPCs off from internet
+      # gateways, the default VPC included. Nobody may loosen it. Lightsail servers, function URLs
+      # and CloudFront distributions are always public.
       {
         Sid    = "PublicIp"
         Effect = "Deny"
@@ -96,7 +125,12 @@ locals {
           "ec2:AcceptAddressTransfer",
           "ec2:AllocateAddress",
           "ec2:AssociateAddress",
+          "ec2:AttachInternetGateway",
+          "ec2:CreateDefaultVpc",
           "ec2:CreateNatGateway",
+          "ec2:CreateVpcBlockPublicAccessExclusion",
+          "ec2:ModifyVpcBlockPublicAccessExclusion",
+          "ec2:ModifyVpcBlockPublicAccessOptions",
           "cloudfront:CreateDistribution*",
           "globalaccelerator:Create*",
           "lambda:CreateFunctionUrlConfig",
@@ -149,15 +183,45 @@ locals {
         Resource  = "*"
         Condition = merge(local.exempt, { Bool = { "ecs:auto-assign-public-ip" = "true" } })
       },
+      # API Gateway names its actions by HTTP method. An HTTP or WebSocket API cannot be private;
+      # PUT imports one.
+      {
+        Sid       = "PublicIpApi"
+        Effect    = "Deny"
+        Action    = ["apigateway:POST", "apigateway:PUT"]
+        Resource  = "arn:aws:apigateway:*::/apis"
+        Condition = local.exempt
+      },
+      # A REST API is public when the request does not say. Later changes only carry the key when
+      # they change the type.
+      {
+        Sid      = "PublicIpRestApi"
+        Effect   = "Deny"
+        Action   = "apigateway:POST"
+        Resource = "arn:aws:apigateway:*::/restapis"
+        Condition = merge(local.exempt, {
+          "ForAnyValue:StringNotEqualsIfExists" = { "apigateway:Request/EndpointType" = "PRIVATE" }
+        })
+      },
+      {
+        Sid      = "PublicIpRestApiChange"
+        Effect   = "Deny"
+        Action   = ["apigateway:PATCH", "apigateway:PUT"]
+        Resource = "arn:aws:apigateway:*::/restapis/*"
+        Condition = merge(local.exempt, {
+          "ForAnyValue:StringNotEquals" = { "apigateway:Request/EndpointType" = "PRIVATE" }
+        })
+      },
     ] },
     { on = local.denied.identity_keys, statements = [
-      # The last two are for users made while an exception was in force.
+      # The last three are for users made while an exception was in force.
       {
         Sid    = "Keys"
         Effect = "Deny"
         Action = [
           "iam:CreateUser",
           "iam:CreateAccessKey",
+          "iam:CreateLoginProfile",
           "iam:CreateServiceSpecificCredential",
           "iam:UploadSigningCertificate",
         ]
@@ -222,6 +286,16 @@ locals {
       },
     ] },
   ]
+
+  # Both documents as they should be. aws_organizations_policy keeps the planned text, so the
+  # resources themselves do not tell whether an update went through.
+  guardrails_document = jsonencode({
+    Version   = "2012-10-17"
+    Statement = flatten([for group in local.groups : group.statements if group.on])
+  })
+  public_storage_document = jsonencode({
+    s3_attributes = { public_access_block_configuration = { "@@assign" = "all" } }
+  })
 }
 
 # Whatever happens to this module, Terraform never deletes this policy or takes it off the account:
@@ -230,10 +304,11 @@ resource "aws_organizations_policy" "guardrails" {
   name         = "factory-${var.boundary.id}"
   type         = "SERVICE_CONTROL_POLICY"
   skip_destroy = true
-  content = jsonencode({
-    Version   = "2012-10-17"
-    Statement = flatten([for group in local.groups : group.statements if group.on])
-  })
+  content      = local.guardrails_document
+
+  # The S3 policy goes on first, and comes off last. So a run that fails halfway has never lifted a
+  # guardrail here that enforced_by, which then keeps its old value, still claims.
+  depends_on = [aws_organizations_policy_attachment.public_storage]
 }
 
 # A changed guardrail updates the policy in place, so it never comes off the account. If the
@@ -253,11 +328,9 @@ resource "aws_organizations_policy_attachment" "guardrails" {
 resource "aws_organizations_policy" "public_storage" {
   count = local.denied.public_storage ? 1 : 0
 
-  name = "factory-${var.boundary.id}-storage"
-  type = "S3_POLICY"
-  content = jsonencode({
-    s3_attributes = { public_access_block_configuration = { "@@assign" = "all" } }
-  })
+  name    = "factory-${var.boundary.id}-storage"
+  type    = "S3_POLICY"
+  content = local.public_storage_document
 }
 
 resource "aws_organizations_policy_attachment" "public_storage" {
@@ -269,4 +342,15 @@ resource "aws_organizations_policy_attachment" "public_storage" {
   lifecycle {
     create_before_destroy = true
   }
+}
+
+# Written only after every policy is in place and attached. outputs.tf compares it with what it should
+# hold now.
+resource "terraform_data" "guarded" {
+  input = local.guarded_by
+
+  depends_on = [
+    aws_organizations_policy_attachment.guardrails,
+    aws_organizations_policy_attachment.public_storage,
+  ]
 }
