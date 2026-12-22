@@ -85,3 +85,17 @@ mock_resource "aws_iam_openid_connect_provider" {
     arn = "arn:aws:iam::222233334444:oidc-provider/token.actions.githubusercontent.com"
   }
 }
+
+# An organization has one Identity Center instance, in its home region.
+mock_data "aws_ssoadmin_instances" {
+  defaults = {
+    arns               = ["arn:aws:sso:::instance/ssoins-0a1b2c3d4e5f6071"]
+    identity_store_ids = ["d-0a1b2c3d4e"]
+  }
+}
+
+mock_resource "aws_ssoadmin_permission_set" {
+  defaults = {
+    arn = "arn:aws:sso:::permissionSet/ssoins-0a1b2c3d4e5f6071/ps-0a1b2c3d4e5f6071"
+  }
+}
