@@ -1,0 +1,14 @@
+terraform {
+  required_version = ">= 1.11.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 8.12, < 9"
+    }
+    time = {
+      source  = "hashicorp/time"
+      version = ">= 0.14, < 1"
+    }
+  }
+}

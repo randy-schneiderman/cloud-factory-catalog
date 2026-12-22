@@ -1,0 +1,142 @@
+"""A tiny catalog of stand-in items, enough to run the whole chain on every cloud.
+
+Each stub declares the inputs and outputs of the factory's contract and creates one or two
+resources. The tests of the harness use it, so that the harness is proven before a cloud has items.
+"""
+import json
+import shutil
+from pathlib import Path
+
+import harness
+from cloud_factory.documents import dump_yaml
+
+_FOUNDATION = ("company", "starting_point", "org", "hierarchy", "policies", "tags")
+_ACCOUNT = ("boundary", "access", "org", "guardrails", "log_destination", "tags", "network")
+_BOUNDARY = ("boundary", "deploy_subject", "guardrails", "log_destination", "tags", "network",
+             "state_bucket")
+_LIMITS = {"azurerm": ">= 5.16, < 6", "aws": ">= 6.75, < 7", "google": ">= 8.12, < 9"}
+_ALL_BY_CLOUD = '${{for name in keys(var.guardrails) : name => "cloud"}}'
+
+# What the simulated provider returns for each cloud's account.
+_MOCKS = {
+    "azure": ("azurerm_subscription", {"subscription_id": harness.AZURE_SUBSCRIPTION}),
+    "aws": ("aws_organizations_account", {"id": "222233334444"}),
+    "gcp": ("google_project", {"number": "123456789012"}),
+}
+_ACCOUNTS = {
+    "azure": {
+        "resource": {"azurerm_subscription": {"this": {
+            "count": "${var.boundary.existing_id == null ? 1 : 0}",
+            "subscription_name": "${var.boundary.id}",
+            "billing_scope_id": "${var.org.billing_id}"}}},
+        "cloud_id": "${var.boundary.existing_id == null ? "
+                    "one(azurerm_subscription.this[*].subscription_id) : "
+                    "var.boundary.existing_id}",
+        "admin_role": None},
+    "aws": {
+        "resource": {"aws_organizations_account": {"this": {
+            "name": "${var.boundary.id}", "email": "${var.boundary.email}",
+            "lifecycle": {"prevent_destroy": True}}}},
+        "cloud_id": "${aws_organizations_account.this.id}",
+        "admin_role": "arn:aws:iam::${aws_organizations_account.this.id}:role/FactoryAdmin"},
+    "gcp": {
+        "resource": {"google_project": {"this": {
+            "name": "${var.boundary.id}", "project_id": "${var.boundary.id}"}}},
+        "cloud_id": "${google_project.this.project_id}",
+        "admin_role": None},
+}
+_BOUNDARIES = {
+    "azure": {
+        "state": {"bucket": "tfstate", "prefix": "apps/", "storage_account": "${var.state_bucket}"},
+        "deploy_identity": {"deploy_as": "client-1", "auth": "oidc", "tenant_id": "tenant-1"}},
+    "aws": {
+        "state": {"bucket": "${var.state_bucket}", "prefix": "apps/",
+                  "region": "${var.boundary.region}"},
+        "deploy_identity": {"deploy_as": "arn:aws:iam::${var.boundary.cloud_id}:role/deploy",
+                            "auth": "oidc"}},
+    "gcp": {
+        "state": {"bucket": "${var.state_bucket}", "prefix": "apps/"},
+        "deploy_identity": {"deploy_as": "deploy@example.com", "auth": "oidc",
+                            "provider": "projects/1/locations/global/workloadIdentityPools/p/"
+                                        "providers/github"}},
+}
+# One named resource, and one whose name only has to be unique inside the first.
+_APPS = {
+    "azure": {
+        "azurerm_resource_group": {"this": {
+            "name": "${local.name}", "location": "${var.context.boundary.region}"}},
+        "azurerm_storage_account": {"this": {
+            "name": "${replace(local.name, \"-\", \"\")}",
+            "resource_group_name": "${azurerm_resource_group.this.name}",
+            "location": "${var.context.boundary.region}",
+            "account_tier": "Standard", "account_replication_type": "LRS"}}},
+    "aws": {
+        "aws_iam_role": {"this": {"name": "${local.name}", "assume_role_policy": "{}"}},
+        "aws_iam_role_policy": {"this": {
+            "name": "access", "role": "${aws_iam_role.this.id}", "policy": "{}"}}},
+    "gcp": {
+        "google_service_account": {"this": {"account_id": "${local.name}"}}},
+}
+_NESTED = {"aws": {"aws_iam_role_policy": "the role in `role`"}}
+
+
+def write_item(catalog: Path, path: str, inputs, outputs: dict, *, settings: dict | None = None,
+               required=(), example: dict | None = None, **terraform) -> None:
+    """Write one item: `item.yaml`, `main.tf.json` and, if given, `tests/example.yaml`."""
+    cloud, folder, name = path.split("/")
+    provider = harness.PROVIDERS[cloud]
+    here = catalog / path
+    (here / "tests").mkdir(parents=True)
+    (here / "item.yaml").write_text(dump_yaml({
+        "schema": "catalog-item/v1", "item": f"{cloud}/{name}", "tier": folder.removesuffix("s"),
+        "version": "0.1.0", "fits": "a test", "needs_network": False, "uses": [],
+        "outputs": list(outputs),
+        "settings": {"type": "object", "additionalProperties": False,
+                     "properties": settings or {}, "required": list(required)}}))
+    (here / "main.tf.json").write_text(json.dumps({
+        "terraform": {"required_providers": {
+            provider: {"source": f"hashicorp/{provider}", "version": _LIMITS[provider]}}},
+        "variable": {key: {"type": "any"} for key in inputs},
+        "output": {key: {"value": value} for key, value in outputs.items()},
+        **terraform}))
+    if example is not None:
+        (here / "tests" / "example.yaml").write_text(dump_yaml(example))
+
+
+def write_catalog(catalog: Path, clouds=("azure", "aws", "gcp")) -> Path:
+    """A catalog with the factory's three items and `api-postgres` for each cloud."""
+    for cloud in clouds:
+        resource, values = _MOCKS[cloud]
+        mocks = catalog / cloud / "mocks"
+        mocks.mkdir(parents=True)
+        lines = "".join(f"    {key} = {json.dumps(value)}\n" for key, value in values.items())
+        (mocks / f"{cloud}.tfmock.hcl").write_text(
+            f'mock_resource "{resource}" {{\n  defaults = {{\n{lines}  }}\n}}\n')
+        if cloud in _NESTED:
+            (catalog / cloud / "nested_names.yaml").write_text(dump_yaml(_NESTED[cloud]))
+
+        account = dict(_ACCOUNTS[cloud])
+        write_item(catalog, f"{cloud}/solutions/foundation", _FOUNDATION,
+                   {"place_ids": '${{for place in var.hierarchy : place => "id-${place}"}}'})
+        write_item(catalog, f"{cloud}/solutions/account", _ACCOUNT,
+                   {"cloud_id": account["cloud_id"], "admin_role": account["admin_role"],
+                    "enforced_by": _ALL_BY_CLOUD}, resource=account["resource"])
+        write_item(catalog, f"{cloud}/solutions/boundary", _BOUNDARY, _BOUNDARIES[cloud])
+        write_api(catalog, cloud)
+    return catalog
+
+
+def write_api(catalog: Path, cloud: str, resource_name: str = "${var.name}",
+              outputs: dict | None = None) -> None:
+    """Write the stub `api-postgres`, in place of one that is there."""
+    path = f"{cloud}/solutions/api-postgres"
+    shutil.rmtree(catalog / path, ignore_errors=True)
+    write_item(
+        catalog, path, ("context",), outputs or {"url": "https://${local.name}.example.com"},
+        settings={"name": {"type": "string"}, "image": {"type": "string"}}, required=["image"],
+        example={"image": "registry.example.com/orders:1"},
+        variable={"context": {"type": "any"}, "image": {"type": "string"},
+                  "name": {"type": "string", "default": "api"}},
+        locals={"name": f'${{replace(var.context.naming.pattern, "{{resource}}", '
+                        f'"{resource_name}")}}'},
+        resource=_APPS[cloud])

@@ -1,0 +1,54 @@
+"""The roots the factory writes, run one after the other, each with the outputs of the last.
+
+A cloud joins by itself: its chain once it has a `boundary` item, each example once its folder
+exists.
+"""
+import pytest
+from harness import (AZURE_SUBSCRIPTION, available_chains, available_examples, example_use,
+                     item_doc)
+
+CLOUDS = list(dict.fromkeys(cloud for cloud, _ in available_chains()))
+
+
+@pytest.mark.parametrize("cloud,start", available_chains())
+def test_chain(cloud, start, chain):
+    c = chain(cloud, start)
+    assert set(c.foundation["place_ids"]) == set(c.company["hierarchy"])
+    assert set(c.account["enforced_by"]) == set(c.company["guardrails"])
+    assert c.handoff["schema"] == "handoff/v1"
+
+
+@pytest.mark.parametrize("cloud", [cloud for cloud in CLOUDS if cloud == "azure"])
+def test_chain_with_a_supplied_subscription(cloud, chain):
+    c = chain(cloud, "existing", existing_id=AZURE_SUBSCRIPTION)
+    assert c.account["cloud_id"] == AZURE_SUBSCRIPTION
+    assert c.handoff["boundary"]["cloud_id"] == AZURE_SUBSCRIPTION
+
+
+@pytest.mark.parametrize("cloud,item", available_examples())
+def test_example_runs_from_the_handoff(cloud, item, example_runs):
+    doc = item_doc(cloud, item)
+    # An example that sets more would hide a default that does not work.
+    given = example_use(cloud, item, "example")["settings"]
+    assert set(given) == set(doc["settings"].get("required", []))
+    outputs = example_runs[cloud, item].result()["example"]
+    assert set(outputs) == set(doc["outputs"])
+    assert [name for name, value in outputs.items() if value is None] == []
+
+
+@pytest.mark.parametrize("cloud", [cloud for cloud, item in available_examples()
+                                   if item == "api-postgres"])
+def test_same_item_twice(cloud, chain):
+    c = chain(cloud, "new")
+    uses = [example_use(cloud, "api-postgres", name, name=name) for name in ("one", "two")]
+    run = c.run_app(uses)
+    assert set(run.outputs) == {"one", "two"}
+    assert run.repeated_names == []
+
+
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_roots_are_deterministic(cloud, chain):
+    c = chain(cloud, "new")
+    uses = [example_use(cloud, item, item.replace("-", "_"))
+            for other, item in available_examples() if other == cloud]
+    assert c.render(uses) == c.render(uses)

@@ -1,0 +1,6 @@
+# The catalog is not a Python package. This file holds what its tests need.
+[dependency-groups]
+test = ["pytest>=8", "PyYAML>=6,<7", "jsonschema>=4.20,<5"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,238 @@
+"""Tests of the harness itself, on `sample_item` and on a catalog of stubs."""
+import os
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import harness
+import pytest
+import stubs
+from cloud_factory.boundaries import expand_request
+from cloud_factory.catalog import load_item
+from harness import TerraformError, run_item, run_root, tagged_copy
+
+SAMPLE = Path(__file__).parent / "sample_item"
+SAMPLE_ITEM = SAMPLE / "gcp" / "modules" / "sample"
+CLOUDS = ("azure", "aws", "gcp")
+
+
+def sample_root(**settings) -> dict:
+    """A root as the factory writes it, with one use of the sample item."""
+    source = ("git::https://example.com/acme/catalog.git//gcp/modules/sample"
+              "?ref=gcp/sample/v0.1.0")
+    return {
+        "terraform": {"required_version": ">= 1.11.0",
+                      "backend": {"gcs": {"bucket": "acme-state", "prefix": "apps"}}},
+        "provider": {"google": {"project": "acme-orders-dev", "region": "us-east1"}},
+        "module": {"sample": {"source": source, "name": "reader", **settings}},
+        "output": {name: {"value": f"${{module.sample.{name}}}"}
+                   for name in ("email", "details", "nothing")},
+    }
+
+
+# ---- run_root ----
+
+def test_run_root_returns_outputs(tmp_path):
+    root = sample_root()
+    started = time.monotonic()
+    outputs = run_root(root, "gcp", tmp_path, SAMPLE)
+    # Terraform keeps no output that is null, so `nothing` is absent, as it is in real life.
+    assert outputs == {"email": "sample@acme-orders-dev.iam.gserviceaccount.com",
+                       "details": {"name": "reader", "note": None}}
+    assert time.monotonic() - started < 600, "the item's 10 minute wait must be simulated"
+    assert root == sample_root(), "the root passed in must not be changed"
+
+
+def test_run_root_reports_terraform_errors(tmp_path):
+    catalog = tmp_path / "catalog"
+    shutil.copytree(SAMPLE, catalog)
+    (catalog / "gcp" / "modules" / "sample" / "outputs.tf").write_text(
+        'output "email" {\n  value = google_service_account.gone.email\n}\n')
+    with pytest.raises(TerraformError) as caught:
+        run_root(sample_root(), "gcp", tmp_path / "root", catalog)
+    assert any("Reference to undeclared resource" in problem and "outputs.tf:2" in problem
+               for problem in caught.value.problems)
+
+
+def test_run_root_reports_errors_of_the_root(tmp_path):
+    with pytest.raises(TerraformError, match='main.tf.json.*named "colour"'):
+        run_root(sample_root(colour="red"), "gcp", tmp_path, SAMPLE)
+
+
+def test_run_root_never_contacts_a_cloud(tmp_path, monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(("AWS_", "ARM_", "GOOGLE_")):
+            monkeypatch.delenv(name)
+    assert run_root(sample_root(), "gcp", tmp_path, SAMPLE)["details"]["name"] == "reader"
+
+
+def test_terraform_gets_no_credentials_and_no_network(monkeypatch):
+    for name in ("AWS_ACCESS_KEY_ID", "ARM_CLIENT_SECRET", "GOOGLE_CREDENTIALS", "TF_VAR_name"):
+        monkeypatch.setenv(name, "from-the-machine")
+    for online in (True, False):
+        assert "from-the-machine" not in harness.terraform_environment(online).values()
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com")
+    assert harness.terraform_environment(True)["HTTPS_PROXY"] == "http://proxy.example.com"
+    assert harness.terraform_environment(False)["HTTPS_PROXY"] == "http://127.0.0.1:9"
+
+
+def test_terraform_comes_from_the_variable_or_the_path(tmp_path, monkeypatch):
+    monkeypatch.delenv("TERRAFORM", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(TerraformError, match="set TERRAFORM"):
+        harness.terraform_binary()
+    (tmp_path / "terraform").touch(mode=0o755)
+    assert harness.terraform_binary() == str(tmp_path / "terraform")
+    monkeypatch.setenv("TERRAFORM", "/opt/terraform")
+    assert harness.terraform_binary() == "/opt/terraform"
+
+
+# ---- run_item ----
+
+def test_run_item_accepts_the_sample():
+    run_item(SAMPLE_ITEM)
+    assert not list(SAMPLE.rglob(".terraform*")), "nothing may be left in the item's folder"
+
+
+@pytest.fixture
+def small_item(tmp_path):
+    """An item that needs no provider, so that running it is quick."""
+    (tmp_path / "main.tf").write_text('output "colour" {\n  value = "red"\n}\n')
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "colour.tftest.hcl").write_text(
+        'run "colour" {\n  assert {\n    condition     = output.colour == "red"\n'
+        '    error_message = "the colour must be red"\n  }\n}\n')
+    run_item(tmp_path)
+    return tmp_path
+
+
+def test_run_item_wants_formatted_files(small_item):
+    (small_item / "main.tf").write_text('output "colour" {\nvalue="red"\n}\n')
+    with pytest.raises(TerraformError, match="main.tf: is not formatted"):
+        run_item(small_item)
+
+
+def test_run_item_reports_invalid_terraform(small_item):
+    (small_item / "main.tf").write_text('output "colour" {\n  value = var.gone\n}\n')
+    with pytest.raises(TerraformError, match="main.tf:2: Reference to undeclared input variable"):
+        run_item(small_item)
+
+
+def test_run_item_reports_a_failed_assertion(small_item):
+    (small_item / "main.tf").write_text('output "colour" {\n  value = "blue"\n}\n')
+    with pytest.raises(TerraformError, match="the colour must be red"):
+        run_item(small_item)
+
+
+def test_run_item_wants_a_test(small_item):
+    (small_item / "tests" / "colour.tftest.hcl").unlink()
+    with pytest.raises(TerraformError, match="no test ran"):
+        run_item(small_item)
+
+
+# ---- the catalog's items and the company ----
+
+def test_items_are_found_in_the_folders(tmp_path):
+    assert harness.item_folders(tmp_path) == []
+    stubs.write_catalog(tmp_path, ["gcp"])
+    (tmp_path / "gcp" / "modules" / "names").mkdir(parents=True)  # no item.yaml yet
+    assert [folder.as_posix() for folder in harness.item_folders(tmp_path)] == [
+        "gcp/modules/names", "gcp/solutions/account", "gcp/solutions/api-postgres",
+        "gcp/solutions/boundary", "gcp/solutions/foundation"]
+    assert harness.available_chains(tmp_path) == [("gcp", "new"), ("gcp", "existing")]
+    assert harness.available_examples(tmp_path) == [("gcp", "api-postgres")]
+    shutil.rmtree(tmp_path / "gcp" / "solutions" / "boundary")
+    assert harness.available_chains(tmp_path) == harness.available_examples(tmp_path) == []
+
+
+def test_tagged_copy_can_be_read_by_the_factory(tmp_path):
+    catalog = stubs.write_catalog(tmp_path / "catalog", ["aws"])
+    copy = tagged_copy(catalog, tmp_path / "copy")
+    item = load_item(copy, "https://example.com/catalog.git", "aws/boundary", "0.1.0")
+    assert (item.path, item.outputs) == ("aws/solutions/boundary", ("state", "deploy_identity"))
+    assert (copy / "aws" / "mocks" / "aws.tfmock.hcl").is_file()
+
+
+@pytest.mark.parametrize("start", ("new", "existing"))
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_company(cloud, start, company_for):
+    company = company_for(cloud, start)
+    assert (company["cloud"], company["starting_point"]) == (cloud, start)
+    assert ("parent_id" in company["org"]) == (start == "existing")
+    boundary = expand_request(company, harness.request_for(company), today=harness.TODAY)[0]
+    assert boundary.id == "acme-orders-dev"
+    assert len(boundary.network["subnets"]) == 2
+    if cloud == "azure":
+        assert [subnet.split("/")[-1] for subnet in boundary.network["subnets"]] == [
+            "apps", "containers"]
+
+
+# ---- the chain tests, as they will run once a cloud has items ----
+
+def run_chain_tests(catalog: Path, *args) -> subprocess.CompletedProcess:
+    """Run this repo's own chain tests, unchanged, inside another catalog."""
+    here = Path(__file__).parent
+    shutil.copytree(here, catalog / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(here.parent / "pyproject.toml", catalog)
+    env = {**os.environ, "CLOUD_FACTORY_SRC": str(harness.FACTORY_SRC),
+           "TF_PLUGIN_CACHE_DIR": harness.terraform_environment(True)["TF_PLUGIN_CACHE_DIR"]}
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider",
+         "tests/test_chain.py", "tests/test_items.py::test_catalog_check", *args],
+        cwd=catalog, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("cloud", CLOUDS)
+def test_a_cloud_joins_without_an_edit(cloud, stub_runs):
+    done = stub_runs[cloud].result()
+    assert done.returncode == 0, done.stdout + done.stderr
+    expected = [f"test_chain[{cloud}-new]",
+                f"test_example_runs_from_the_handoff[{cloud}-api-postgres]",
+                f"test_same_item_twice[{cloud}]", f"test_roots_are_deterministic[{cloud}]",
+                "test_catalog_check"]
+    if cloud == "azure":
+        expected.append("test_chain_with_a_supplied_subscription[azure]")
+    if cloud == "gcp":
+        expected += ["test_chain[gcp-existing]", "test_item[gcp/modules/sample]"]
+    passed = {line.partition("::")[2] for line in done.stdout.splitlines()
+              if line.startswith("PASSED")}
+    assert passed == set(expected)
+
+
+def test_the_chain_tests_find_faults(stub_runs):
+    """An item that ignores `name` and has an output that is always null."""
+    done = stub_runs["faulty"].result()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "2 failed" in done.stdout
+    assert ("fixed: module.one.google_service_account.this, "
+            "module.two.google_service_account.this") in done.stdout
+    assert "assert ['url'] == []" in done.stdout
+
+
+@pytest.fixture(scope="module")
+def stub_runs(request, tmp_path_factory):
+    """The chain tests on the stubs of each cloud a selected test needs, all at the same time. To
+    save time only gcp, whose provider is the smallest, runs both starting points."""
+    def run(name, cloud, *args):
+        catalog = stubs.write_catalog(tmp_path_factory.mktemp(name), [cloud])
+        if name == "faulty":
+            stubs.write_api(catalog, cloud, resource_name="fixed", outputs={"url": None})
+        if name == "gcp":
+            # The stubs have no Terraform tests of their own, so add an item that has.
+            stubs.write_item(catalog, "gcp/modules/sample", (), {"email": None})
+            (catalog / "gcp/modules/sample/main.tf.json").unlink()
+            shutil.copytree(SAMPLE_ITEM, catalog / "gcp/modules/sample", dirs_exist_ok=True)
+            shutil.copy(SAMPLE / "gcp/mocks/google.tfmock.hcl", catalog / "gcp/mocks")
+        return pool.submit(run_chain_tests, catalog, *args)
+
+    runs = {"azure": ("azure", "-k", "not existing"),
+            "aws": ("aws", "-k", "not existing"),
+            "gcp": ("gcp", "tests/test_items.py::test_item[gcp/modules/sample]"),
+            "faulty": ("gcp", "-k", "example or twice")}
+    needed = {item.callspec.params["cloud"] if hasattr(item, "callspec") else "faulty"
+              for item in request.session.items if "stub_runs" in item.fixturenames}
+    with ThreadPoolExecutor() as pool:
+        yield {name: run(name, *runs[name]) for name in runs if name in needed}

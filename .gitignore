@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.terraform/
+.terraform.lock.hcl
+# The provider cache the tests use when TF_PLUGIN_CACHE_DIR is not set.
+/.terraform-cache/
