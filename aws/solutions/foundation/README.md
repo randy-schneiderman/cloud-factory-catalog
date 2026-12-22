@@ -53,6 +53,16 @@ when the policy is created.
 - An OU that already exists under the same parent with the same name is not taken over: the
   apply fails.
 - A policy name already used by another SCP of the organization makes the apply fail.
+- **Moving a policy** to another place attaches it there before it detaches it from the old one.
+  So swapping policies between two places that both have 9 can briefly exceed AWS's limit and
+  fail: move them in two changes.
+- **Do not rename a policy in one change.** The name is what Terraform knows it by, so the old one
+  can be detached and deleted before the new one is attached, and stays gone if AWS refuses the new
+  document. Either add the policy under its new name in one change and remove the old one in the
+  next, or first move both state addresses:
+  `'module.foundation.aws_organizations_policy.this["old"]'` and
+  `'module.foundation.aws_organizations_policy_attachment.this["old"]'` to `...this["new"]`, with
+  `terraform state mv`. Not proven live.
 - **In 0.1.0 a place cannot be renamed or removed through the pipeline.** Every OU has
   `prevent_destroy`, so the plan stops, on purpose, before any policy is touched. A route through
   the pipeline is planned.

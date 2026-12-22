@@ -182,6 +182,22 @@ run "existing" {
   }
 }
 
+# A new organization may also name an OU to build under.
+run "new_below_an_ou" {
+  command = plan
+
+  variables {
+    org = { root_id = "r-ab12", billing_id = "111122223333", parent_id = "ou-ab12-11111111" }
+  }
+
+  assert {
+    condition = alltrue([
+      for unit in values(aws_organizations_organizational_unit.level1) : unit.parent_id == "ou-ab12-11111111"
+    ]) && length(aws_organizations_organizational_unit.level1) == 2
+    error_message = "the first level sits under org.parent_id when it is set"
+  }
+}
+
 # The documents reach AWS as written: spacing, key order, policy variables and all.
 run "policies" {
   command = plan

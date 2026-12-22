@@ -92,4 +92,9 @@ resource "aws_organizations_policy_attachment" "this" {
 
   policy_id = aws_organizations_policy.this[each.key].id
   target_id = local.unit_ids[each.value.place]
+
+  # A policy that moves to another place is attached there before it is detached here.
+  lifecycle {
+    create_before_destroy = true
+  }
 }

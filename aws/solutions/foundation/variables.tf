@@ -38,7 +38,7 @@ variable "hierarchy" {
         startswith(coalesce(var.org.parent_id, var.org.root_id), "ou-") ? 4 : 5
       )
     ])
-    error_message = "hierarchy is too deep: aws nests at most 5 levels of OUs below the root, so at most 4 below an OU given as org.parent_id, which an existing organization always has. Given: ${join(", ", var.hierarchy)}."
+    error_message = "hierarchy is too deep: aws nests at most 5 levels of OUs below the root, so at most 4 below an OU given as org.parent_id, which an existing organization always has. Too deep: ${join(", ", [for path in var.hierarchy : path if length(split("/", path)) > (startswith(coalesce(var.org.parent_id, var.org.root_id), "ou-") ? 4 : 5)])}."
   }
 }
 
@@ -66,6 +66,8 @@ variable "policies" {
   }
 
   # AWS's quota. The text is sent as written, so spaces and line breaks count.
+  # length() counts a CRLF line break, and a letter with its combining marks, as one character, so
+  # AWS may still refuse a document that is very near the limit.
   validation {
     condition     = alltrue([for policy in var.policies : length(policy.document) <= 10240])
     error_message = "A service control policy takes at most 10240 characters, spaces and line breaks included. Too long: ${join(", ", [for policy in var.policies : policy.name if length(policy.document) > 10240])}."
