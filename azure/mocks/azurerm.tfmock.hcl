@@ -90,3 +90,9 @@ mock_resource "azurerm_private_endpoint" {
     id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Network/privateEndpoints/mock"
   }
 }
+
+mock_resource "azurerm_policy_definition" {
+  defaults = {
+    id = "/providers/Microsoft.Management/managementGroups/acme-mock/providers/Microsoft.Authorization/policyDefinitions/mock"
+  }
+}
