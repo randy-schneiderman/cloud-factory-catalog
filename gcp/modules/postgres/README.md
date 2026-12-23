@@ -73,34 +73,37 @@ So taking the item out of the app spec is not enough. **The pipeline then delete
 database's address, and stops at the database.** The data is safe, but the app is down: put the item
 back and run the pipeline again, which makes both anew, perhaps with another address.
 
-To remove it for good, a team asks the platform team. **Keep this order**: once the instance is gone,
-Terraform can't look up the database and user it still has in its state, and every plan of the app
-fails with error 404.
+To remove it for good, a team asks the platform team first. **Keep this order**: once the instance is
+gone, Terraform can't look up the database and user it still has in its state, and every plan of the
+app fails with error 404. "Platform" is someone with the right to do these steps.
 
-1. Someone with the right to do so makes a backup, checks that it succeeded, and deletes the
-   database and its user while the instance is still there:
+1. **Team:** take the item out of the app spec and run the pipeline. It deletes the app and **fails,
+   as it should,** at the database and its user: `cannot destroy SQLDatabase`.
+2. **Platform:** make a backup and check that it succeeded. It comes after the app is gone, so that
+   nothing is written after it.
 
    ```sh
    gcloud sql backups create --instance <instance> --project <project>
    gcloud sql backups list --instance <instance> --project <project>
+   ```
+3. **Platform:** delete the database, then its user. While the app was running, Google would probably
+   refuse, because the database was in use.
+
+   ```sh
    gcloud sql databases delete app --instance <instance> --project <project>
    gcloud sql users delete <DATABASE_USER> --instance <instance> --project <project>
    ```
-
-   If Google refuses because the app still uses the database, do step 2 first, which deletes the
-   app and stops at the database. Then delete the database and the user, and go on with step 3.
-2. The team takes the item out of the app spec and runs the pipeline. It deletes the rest and
-   **fails, as it should,** at the instance: `deletion_protection is set to true`. Do not run it
-   between steps 1 and 2: it would make a new, empty database.
-3. Someone with the right to do so turns off the protection and deletes the instance:
+4. **Team:** run the pipeline again. It **fails, as it should,** at the instance:
+   `deletion_protection is set to true`. The database and its user are now out of the state.
+5. **Platform:** turn off the protection and delete the instance.
 
    ```sh
    gcloud sql instances patch <instance> --project <project> --no-deletion-protection
    gcloud sql instances delete <instance> --project <project>
    ```
-4. The team runs the pipeline again. It finds the instance gone and finishes without an error.
+6. **Team:** run the pipeline once more. It finishes without an error.
 
-The backup of step 1 is the one that counts. It stays until someone deletes it
+The backup of step 2 is the one that counts. It stays until someone deletes it
 (`retain_backups_on_delete`), and the daily ones stay for their usual time. Google also makes a last
 backup when the instance is deleted, kept for 30 days, but by then the instance is empty. For up to
 a week Google may refuse a new instance of the same name: use another `name`.
@@ -122,7 +125,7 @@ would do so before it reaches the instance and its protection. So the module can
 
 Terraform then forgets the instance, so the next run makes it again. If Google kept the failed one,
 that run stops because the name is taken. Someone with the right to do so deletes it with the two
-commands of step 3 above, and picks another `name` if Google still holds this one.
+commands of step 5 above, and picks another `name` if Google still holds this one.
 
 ## Rights the endpoint needs
 

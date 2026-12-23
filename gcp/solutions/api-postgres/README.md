@@ -84,10 +84,9 @@ APIs, which the network team sets up.
 
 ## Changing it later
 
-- **Never change `name`.** A new name means a new, empty database and a new app. The old app is
-  deleted, the old database stays with its data, and the pipeline fails at it until the old `name` is
-  back. The new, empty database is then protected too, and has to be
-  [removed by hand](../../modules/postgres/README.md#removing-a-database-on-purpose).
+- **Never change `name`.** It does not rename anything, and makes no new database either: the pipeline
+  deletes the app and stops at the old database, whose data is safe. The app is down until the old
+  `name` is back and the pipeline has run again.
 - `size` restarts the database, so it is away for some minutes. Changing `high_availability` may
   interrupt it too. Pick a quiet time.
 - `subnet` moves the app and gives the database another address: the app is without it until both are
@@ -98,11 +97,10 @@ APIs, which the network team sets up.
 
 ## Removing it
 
-The database is protected, so taking the item out of the app spec does not finish: the pipeline
-deletes the app and the database's address, and stops at the database, with the data safe. Ask the
-platform team **before** you take it out: they back up and delete the database first, and the order
-matters. [Removing a database on purpose](../../modules/postgres/README.md#removing-a-database-on-purpose)
-has the steps.
+Ask the platform team first: the database is protected, and they have to delete it by hand. Then the
+item comes out of the app spec before anything else is done. That run deletes the app and stops at
+the database, with the data safe. The rest, and why the order matters, is in
+[Removing a database on purpose](../../modules/postgres/README.md#removing-a-database-on-purpose).
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from
 documentation or memory only.
