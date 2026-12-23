@@ -1,0 +1,70 @@
+schema: catalog-item/v1
+item: gcp/api-postgres
+tier: solution
+version: 0.1.0
+fits: A container API with a managed Postgres database, on the company network, whose callers sign in with Google identities
+needs_network: true
+uses: [gcp/container-service@0.1.0, gcp/postgres@0.1.0, gcp/workload-identity@0.1.0]
+outputs: [url, database_host, database_name, service_identity]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "api"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 35
+      default: 7
+    high_availability:
+      type: boolean
+      description: "Whether the database has a standby that takes over if it fails."
+      default: false
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+  required: [image]
