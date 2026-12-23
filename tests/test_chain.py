@@ -15,6 +15,10 @@ def test_chain(cloud, start, chain):
     c = chain(cloud, start)
     assert set(c.foundation["place_ids"]) == set(c.company["hierarchy"])
     assert set(c.account["enforced_by"]) == set(c.company["guardrails"])
+    # The items' own tests plan only, so they cannot see these claims, which wait for the apply.
+    assert set(c.account["enforced_by"].values()) <= {"cloud", "pipeline"}
+    if c.company["guardrails"]["public_ip"] == "denied":
+        assert c.account["enforced_by"]["public_ip"] == "cloud"
     # Only aws has a role to sign in with. Terraform keeps no output that is null.
     assert ("admin_role" in c.account) == (cloud == "aws")
     assert cloud != "aws" or f"::{c.account['cloud_id']}:" in c.account["admin_role"]
