@@ -1,0 +1,28 @@
+schema: catalog-item/v1
+item: gcp/container-service
+tier: module
+version: 0.1.0
+fits: A container on Cloud Run that only the company network can reach, and only signed-in callers may use
+needs_network: true
+uses: []
+outputs: [url]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name: {type: string, description: "gcp only: the resource part of the service name"}
+    image: {type: string, minLength: 1, maxLength: 512, description: "gcp only: container image, with its registry and tag or digest"}
+    port: {type: integer, minimum: 1, maximum: 65535, description: "gcp only: port the app listens on"}
+    health_path: {type: string, pattern: "^/[A-Za-z0-9/_.-]*$", description: "gcp only: path that answers when the app is healthy"}
+    size: {type: string, enum: [small, medium, large], description: "gcp only: 1 vCPU and 1 GiB, 1 vCPU and 2 GiB, or 2 vCPU and 4 GiB"}
+    variables:
+      type: object
+      description: "gcp only: environment variables; never a secret"
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        not: {enum: [PORT, K_SERVICE, K_REVISION, K_CONFIGURATION]}
+      default: {}
+    service_account: {type: string, pattern: "@.+[.]iam[.]gserviceaccount[.]com$", description: "gcp only: email of the service account the app runs as"}
+    subnet_id: {type: string, pattern: "^projects/[^/]+/regions/[^/]+/subnetworks/[^/]+$", description: "gcp only: subnet that all traffic leaves through"}
+  required: [name, image, port, health_path, size, service_account, subnet_id]
