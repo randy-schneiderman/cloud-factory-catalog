@@ -2,7 +2,7 @@ schema: catalog-item/v1
 item: aws/container-service
 tier: module
 version: 0.1.0
-fits: A container behind an internal HTTPS load balancer, with an identity of its own
+fits: A container behind an internal load balancer, unencrypted HTTP until a certificate is given, with an identity of its own
 needs_network: true
 uses: []
 outputs: [url, role_arn, security_group_id]

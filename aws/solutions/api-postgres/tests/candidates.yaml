@@ -1,0 +1,5 @@
+certificate_arn:
+  - arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000
+  - arn:aws:acm:us-east-1:222233334444:certificate/
+  - arn:aws:iam::222233334444:server-certificate/api
+  - arn:aws:acm:us-east-1:2222:certificate/0a1b2c3d-0000-0000-0000-000000000000

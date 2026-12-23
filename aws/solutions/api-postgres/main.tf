@@ -26,6 +26,8 @@ module "service" {
   size        = var.size
   variables   = local.variables
   statements  = local.statements
+
+  certificate_arn = var.certificate_arn
 }
 
 module "postgres" {

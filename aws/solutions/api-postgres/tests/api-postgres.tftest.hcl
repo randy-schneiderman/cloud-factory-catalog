@@ -119,3 +119,36 @@ run "wired" {
 
   expect_failures = [var.size]
 }
+
+run "not_a_certificate" {
+  command = plan
+
+  variables {
+    certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/"
+  }
+
+  expect_failures = [var.certificate_arn]
+}
+
+# Shows that the certificate reaches the load balancer: the address changes with it.
+run "https" {
+  state_key = "https"
+
+  variables {
+    certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+  }
+
+  assert {
+    condition     = startswith(output.url, "https://")
+    error_message = "with a certificate the API speaks HTTPS"
+  }
+}
+
+run "http" {
+  state_key = "http"
+
+  assert {
+    condition     = startswith(output.url, "http://")
+    error_message = "without one it speaks plain HTTP, and says so"
+  }
+}

@@ -1,55 +1,68 @@
 # container-service
 
-One container on ECS Express Mode (Fargate), behind an internal HTTPS load balancer in the company's
-network, with an identity of its own.
+One container on ECS Fargate, behind an internal load balancer in the company's network, with an
+identity of its own.
+
+**Traffic to the load balancer is unencrypted HTTP until you give a certificate.** From the load
+balancer to the container it is always HTTP.
 
 | Input | Meaning |
 |---|---|
 | `context` | as the factory passes it. `network` must be set |
 | `name` | name of the service within the boundary |
 | `image` | container image, for x86-64 |
-| `port`, `health_path` | where the container listens, and the path that answers when it is healthy |
+| `port`, `health_path` | where the container listens, and the path that answers with a status from 200 to 299 when it is healthy |
 | `size` | `small` 0.5 vCPU and 1 GB, `medium` 1 vCPU and 2 GB, `large` 2 vCPU and 4 GB |
-| `variables` | environment variables. Never a secret: whoever may read the service sees them |
+| `variables` | environment variables. Never a secret: whoever may read the task definition sees them |
 | `statements` | IAM statements of what the container may do, as a list |
+| `certificate_arn` | ACM certificate for HTTPS, of the same account and region. Default `null`: HTTP |
 | `security_group_ids` | further security groups for the container. Default none |
 
 Outputs: `url`, `role_arn` (the role the app runs as), `security_group_id` (the containers' group).
 
-It makes a cluster, a log group kept for 30 days, a security group and, through `workload-role`, three
-roles with the permissions boundary:
+It makes a cluster, a service with one container, a log group kept for 30 days, the load balancer with
+one listener, two security groups and, through `workload-role`, two roles with the permissions
+boundary:
 
-| Role | Assumed by | Rights |
-|---|---|---|
-| `<name>-exec` | `ecs-tasks` | AWS's `AmazonECSTaskExecutionRolePolicy`: pull images from ECR, write logs |
-| `<name>-infra` | `ecs` | AWS's `AmazonECSInfrastructureRoleforExpressGatewayServices`: make the load balancer, its certificate, security groups and scaling |
-| `<name>` | `ecs-tasks` | `statements` only |
+| Role | Rights |
+|---|---|
+| `<name>-exec` | AWS's `AmazonECSTaskExecutionRolePolicy`: pull images from ECR, write logs |
+| `<name>` | `statements` only |
 
 **Nothing here is proven live.** What AWS does comes from excerpts of its documentation and from other
 people's reports.
 
+## Who can reach it
+
+| From | To | Port |
+|---|---|---|
+| the address ranges of the network's subnets, as the request names them | the load balancer | 80, or 443 with a certificate |
+| the load balancer | the containers | `port` |
+| the containers | anywhere the network's routes lead | any |
+
+Nothing has a public address. **Callers elsewhere in the company, such as over a VPN or from another
+subnet, are not let in**: the factory knows the network by its subnets only.
+
+## HTTPS
+
+With `certificate_arn` the load balancer listens on 443 only, with TLS 1.2 or 1.3. `url` holds the load
+balancer's own AWS name, which your certificate does not cover. So give the load balancer a DNS name
+from the certificate, and call that. Adding or removing the certificate closes the other port at once.
+
 ## The network
 
-- It needs subnets in two zones, or the plan stops.
-- **The load balancer is internal only if no subnet leads to an internet gateway.** Express Mode has no
-  setting for it. The plan stops if a subnet hands out public addresses. It cannot see every route, so
-  the run also fails if AWS then reports a public address. By then the load balancer exists: remove it.
+- It needs subnets in two zones, or the plan stops. The load balancer uses one subnet of each zone, the
+  first by ID; the containers use all. AWS asks for a /27 or larger with 8 free addresses in each.
 - The subnets need a way to the image registry, CloudWatch Logs and every AWS service the app calls,
   through NAT or VPC endpoints. Without one no container starts.
-- The subnets belong to another account. AWS lets this account use them, but not the owner's security
-  groups. So the group is made here, in the shared network, and belongs to this account. Whether
-  Express Mode works in shared subnets is not documented where we looked.
-- Express Mode services in one VPC share a load balancer, up to 25 of them. The first one decides its
-  subnets, so later ones must use the same zones.
+- The subnets belong to another account. AWS lets this account make load balancers and containers there,
+  but not use the owner's security groups. So the groups here belong to this account.
 
 ## Limits
 
-- Express Mode is reported to add its own rule from the load balancer to the containers' security
-  group. Terraform does not manage that rule. A report from December 2026 says a rollout can take it
-  away, which leaves the service unreachable.
-- Its load balancer's own security group is out of reach here, and is reported to let in ports 80 and
-  443 from anywhere that has a route to it.
-- What Express Mode makes itself may not carry the boundary's tags.
-- It runs 1 to 20 containers, the default of Express Mode.
-- The run waits until the app is healthy, up to 30 minutes. An app that never is fails it.
-- The infrastructure role cannot be changed later: another `name` makes a new service.
+- One container, with no scaling. A new version starts beside the old one, which stops once the new one
+  is healthy.
+- A new version that does not become healthy is rolled back, and the run fails. The run waits for
+  that up to 20 minutes. A first version has nothing to go back to.
+- Earlier task definitions stay in the account, also after the service is removed.
+- The load balancer has no deletion protection, since it holds no data. If it is replaced, `url` changes.

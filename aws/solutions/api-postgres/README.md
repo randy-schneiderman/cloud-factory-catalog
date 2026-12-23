@@ -1,7 +1,10 @@
 # api-postgres
 
-Your container behind an internal HTTPS address, with a private PostgreSQL database. It is made of
+Your container behind an internal load balancer, with a private PostgreSQL database. It is made of
 `container-service` and `postgres`; their READMEs list what they create and their limits.
+
+**Traffic to the load balancer is unencrypted HTTP until you set `certificate_arn`.** It stays inside the
+private network, but anyone who can read traffic there can read it.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -13,10 +16,11 @@ Your container behind an internal HTTPS address, with a private PostgreSQL datab
 | `size` | `small`, `medium` or `large`, for the container and the database | `small` |
 | `backup_days` | days that database backups are kept, 7 to 35 | `7` |
 | `high_availability` | a standby database in another zone | `false` |
+| `certificate_arn` | aws only: ACM certificate, of this account and region, for HTTPS | none: HTTP |
 
 | Output | Meaning |
 |---|---|
-| `url` | address of the API, reachable from the company network only |
+| `url` | address of the API, reachable from the subnets of the network only. `https` with a certificate, `http` without |
 | `database_host`, `database_name` | where the database is |
 | `service_identity` | ARN of the role your app runs as |
 
@@ -42,6 +46,7 @@ and `password`. **The password changes every 7 days**: read the secret again whe
 - An image in ECR in another account needs that repository's own policy to let this account in.
 - The database is protected from deletion. The `postgres` README says how to remove it.
 
-**Not proven live**, like the modules it uses. The least certain parts are Express Mode in subnets shared
-by another account, and whether its request for a load balancer says `internal`: the account's guardrail
-refuses one that does not.
+- With a certificate, give the load balancer a DNS name from it: `url` holds AWS's own name, which the
+  certificate does not cover.
+
+**Not proven live**, like the modules it uses.

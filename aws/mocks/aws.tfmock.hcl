@@ -118,11 +118,33 @@ mock_resource "aws_db_instance" {
   }
 }
 
-mock_resource "aws_ecs_express_gateway_service" {
+mock_resource "aws_lb" {
   defaults = {
-    ingress_paths = [{
-      access_type = "PRIVATE"
-      endpoint    = "ac-0a1b2c3d.ecs.us-east-1.on.aws"
-    }]
+    arn      = "arn:aws:elasticloadbalancing:us-east-1:222233334444:loadbalancer/app/acme-orders-dev-api/0a1b2c3d4e5f6071"
+    dns_name = "internal-acme-orders-dev-api-1234567890.us-east-1.elb.amazonaws.com"
+  }
+}
+
+mock_resource "aws_lb_target_group" {
+  defaults = {
+    arn = "arn:aws:elasticloadbalancing:us-east-1:222233334444:targetgroup/acme-orders-dev-api/0a1b2c3d4e5f6071"
+  }
+}
+
+mock_resource "aws_lb_listener" {
+  defaults = {
+    arn = "arn:aws:elasticloadbalancing:us-east-1:222233334444:listener/app/acme-orders-dev-api/0a1b2c3d4e5f6071/0a1b2c3d4e5f6071"
+  }
+}
+
+mock_resource "aws_ecs_cluster" {
+  defaults = {
+    arn = "arn:aws:ecs:us-east-1:222233334444:cluster/acme-orders-dev-api"
+  }
+}
+
+mock_resource "aws_ecs_task_definition" {
+  defaults = {
+    arn = "arn:aws:ecs:us-east-1:222233334444:task-definition/acme-orders-dev-api:1"
   }
 }

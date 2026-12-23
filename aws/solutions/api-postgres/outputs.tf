@@ -1,5 +1,5 @@
 output "url" {
-  description = "Address of the API, reachable from the company network only."
+  description = "Address of the API, reachable from the network's subnets only. HTTPS only with a certificate."
   value       = module.service.url
 }
 

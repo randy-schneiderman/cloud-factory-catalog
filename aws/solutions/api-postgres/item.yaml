@@ -2,7 +2,7 @@ schema: catalog-item/v1
 item: aws/api-postgres
 tier: solution
 version: 0.1.0
-fits: A container API with a managed Postgres database, reachable from the company network only
+fits: A container API with a managed Postgres database, for the company network only; unencrypted HTTP to its load balancer until you give a certificate
 needs_network: true
 uses: [aws/container-service@0.1.0, aws/postgres@0.1.0]
 outputs: [url, database_host, database_name, service_identity]
@@ -65,3 +65,7 @@ settings:
       type: boolean
       description: "Whether the database has a standby that takes over if it fails."
       default: false
+    certificate_arn:
+      type: string
+      description: "aws only: ARN of an ACM certificate, in this account and region, for HTTPS. Without it, traffic to the load balancer is unencrypted HTTP."
+      pattern: "^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"

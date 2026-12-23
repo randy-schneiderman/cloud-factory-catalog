@@ -106,3 +106,14 @@ variable "high_availability" {
   default     = false
   nullable    = false
 }
+
+variable "certificate_arn" {
+  description = "ARN of an ACM certificate, in this account and region, for HTTPS. Without it, traffic to the load balancer is unencrypted HTTP."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.certificate_arn == null || can(regex("^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$", var.certificate_arn))
+    error_message = "certificate_arn must be the ARN of an ACM certificate, such as arn:aws:acm:us-east-1:111122223333:certificate/<id>."
+  }
+}
