@@ -1,10 +1,12 @@
 # What the deploy identity may do in the project, and what it may never do.
 
 locals {
-  # Before adding a role, check that it holds nothing that could change log sinks, organization
-  # policies, custom roles, workload identity pools, deny policies or access to service accounts.
+  # Before adding a role, here or to grantable_roles, check two things. It must hold nothing that
+  # could change log sinks, organization policies, custom roles, workload identity pools, deny
+  # policies, the state bucket or access to service accounts. And it must not start code that runs as
+  # one of Google's own service agents, which may hold any of these: roles/aiplatform.user does, with
+  # its custom training jobs. An agent is under neither the conditions nor the deny policy below.
   deploy_roles = [
-    "roles/aiplatform.user",
     "roles/artifactregistry.admin",
     "roles/backupdr.admin",
     "roles/bigquery.admin",
@@ -23,13 +25,74 @@ locals {
   grantable_roles = [
     "roles/cloudsql.client",
     "roles/cloudsql.instanceUser",
-    "roles/aiplatform.user",
+    local.model_role,
     "roles/storage.objectViewer",
     "roles/storage.objectUser",
     "roles/bigquery.dataEditor",
     "roles/bigquery.jobUser",
     "roles/logging.logWriter",
     "roles/monitoring.metricWriter",
+  ]
+
+  # Spelled out, so that the condition is known before the role is made.
+  model_role_id = "factoryModelUser"
+  model_role    = "projects/${local.project}/roles/${local.model_role_id}"
+
+  # Google accepts only some permissions here. The README says who checks this list, and when.
+  denied = [
+    {
+      description = "No change to who may use a service account, to the account itself, and no keys"
+      permissions = [
+        "iam.googleapis.com/serviceAccountKeys.create",
+        "iam.googleapis.com/serviceAccounts.disable",
+        "iam.googleapis.com/serviceAccounts.setIamPolicy",
+        "iam.googleapis.com/serviceAccounts.update",
+      ]
+    },
+    {
+      description = "No change to who may sign in from outside"
+      permissions = [
+        "iam.googleapis.com/workloadIdentityPoolProviders.create",
+        "iam.googleapis.com/workloadIdentityPoolProviders.delete",
+        "iam.googleapis.com/workloadIdentityPoolProviders.update",
+        "iam.googleapis.com/workloadIdentityPools.create",
+        "iam.googleapis.com/workloadIdentityPools.delete",
+        "iam.googleapis.com/workloadIdentityPools.update",
+      ]
+    },
+    {
+      description = "No change to custom roles"
+      permissions = [
+        "iam.googleapis.com/roles.delete",
+        "iam.googleapis.com/roles.update",
+      ]
+    },
+    {
+      description = "No change to where logs go"
+      permissions = [
+        "logging.googleapis.com/sinks.create",
+        "logging.googleapis.com/sinks.delete",
+        "logging.googleapis.com/sinks.update",
+      ]
+    },
+    {
+      description = "No change to organization policies"
+      permissions = [
+        "orgpolicy.googleapis.com/policies.create",
+        "orgpolicy.googleapis.com/policies.delete",
+        "orgpolicy.googleapis.com/policies.update",
+        "orgpolicy.googleapis.com/policy.set",
+      ]
+    },
+    {
+      # Turning Compute Engine off and on may make its default service account anew, with
+      # roles/editor in an older organization, and the deploy identity could then use it.
+      description = "APIs may be turned on, not off"
+      permissions = [
+        "serviceusage.googleapis.com/consumerpolicy.update",
+        "serviceusage.googleapis.com/services.disable",
+      ]
+    },
   ]
 
   subnets = var.network == null ? {} : { for subnet in var.network.subnets : subnet => split("/", subnet) }
@@ -43,6 +106,17 @@ resource "google_project_iam_member" "deploy" {
   member  = local.deploy_member
 }
 
+# For apps that call Vertex AI models. The deploy identity may grant it.
+resource "google_project_iam_custom_role" "model_user" {
+  project     = local.project
+  role_id     = local.model_role_id
+  title       = "Factory model user"
+  description = "Calls Vertex AI models, and nothing else."
+  permissions = ["aiplatform.endpoints.predict"]
+
+  depends_on = [google_project_service.this]
+}
+
 resource "google_project_iam_member" "storage" {
   project = local.project
   role    = "roles/storage.admin"
@@ -50,8 +124,8 @@ resource "google_project_iam_member" "storage" {
 
   condition {
     title       = "Not the state bucket"
-    description = "Every bucket except those whose name starts with the state bucket's."
-    expression  = "!resource.name.startsWith(\"projects/_/buckets/${var.state_bucket}\")"
+    description = "Every bucket but the state bucket, and nothing in that one."
+    expression  = "resource.name != \"projects/_/buckets/${var.state_bucket}\" && !resource.name.startsWith(\"projects/_/buckets/${var.state_bucket}/\")"
   }
 }
 
@@ -75,61 +149,7 @@ resource "google_iam_deny_policy" "deploy" {
   display_name = "Limits of the factory's deploy identity"
 
   dynamic "rules" {
-    for_each = [
-      {
-        description = "No change to who may use a service account, to the account itself, and no keys"
-        permissions = [
-          "iam.googleapis.com/serviceAccountKeys.create",
-          "iam.googleapis.com/serviceAccounts.disable",
-          "iam.googleapis.com/serviceAccounts.setIamPolicy",
-          "iam.googleapis.com/serviceAccounts.update",
-        ]
-      },
-      {
-        description = "No change to who may sign in from outside"
-        permissions = [
-          "iam.googleapis.com/workloadIdentityPoolProviders.create",
-          "iam.googleapis.com/workloadIdentityPoolProviders.delete",
-          "iam.googleapis.com/workloadIdentityPoolProviders.update",
-          "iam.googleapis.com/workloadIdentityPools.create",
-          "iam.googleapis.com/workloadIdentityPools.delete",
-          "iam.googleapis.com/workloadIdentityPools.update",
-        ]
-      },
-      {
-        description = "No change to custom roles"
-        permissions = [
-          "iam.googleapis.com/roles.delete",
-          "iam.googleapis.com/roles.update",
-        ]
-      },
-      {
-        description = "No change to where logs go"
-        permissions = [
-          "logging.googleapis.com/sinks.create",
-          "logging.googleapis.com/sinks.delete",
-          "logging.googleapis.com/sinks.update",
-        ]
-      },
-      {
-        description = "No change to organization policies"
-        permissions = [
-          "orgpolicy.googleapis.com/policies.create",
-          "orgpolicy.googleapis.com/policies.delete",
-          "orgpolicy.googleapis.com/policies.update",
-          "orgpolicy.googleapis.com/policy.set",
-        ]
-      },
-      {
-        # Turning Compute Engine off and on may make its default service account anew, with
-        # roles/editor in an older organization, and the deploy identity could then use it.
-        description = "APIs may be turned on, not off"
-        permissions = [
-          "serviceusage.googleapis.com/consumerpolicy.update",
-          "serviceusage.googleapis.com/services.disable",
-        ]
-      },
-    ]
+    for_each = local.denied
 
     content {
       description = rules.value.description

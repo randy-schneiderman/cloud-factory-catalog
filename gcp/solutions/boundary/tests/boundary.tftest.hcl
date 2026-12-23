@@ -53,6 +53,13 @@ variables {
   state_bucket = "acme-orders-dev-tfstate"
 }
 
+run "handed_on" {
+  assert {
+    condition     = output.state != null && output.deploy_identity != null
+    error_message = "with everything made the boundary is handed on"
+  }
+}
+
 run "apis" {
   assert {
     condition = toset([for api in google_project_service.this : api.service]) == toset([
@@ -94,6 +101,22 @@ run "state" {
     error_message = "no rule may delete state"
   }
 
+  # A hold or a retention time would stop Terraform from replacing state and removing its lock.
+  assert {
+    condition = (google_storage_bucket.state.default_event_based_hold != true &&
+      google_storage_bucket.state.enable_object_retention != true &&
+    length(google_storage_bucket.state.retention_policy) == 0)
+    error_message = "state objects must stay replaceable"
+  }
+
+  assert {
+    condition = (google_storage_bucket.state.requester_pays != true &&
+      length(google_storage_bucket.state.website) == 0 &&
+      length(google_storage_bucket.state.cors) == 0 &&
+    length(google_storage_bucket.state.ip_filter) == 0)
+    error_message = "the bucket must work for the pipeline, and serve no web page"
+  }
+
   assert {
     condition = (google_storage_bucket_iam_member.state.bucket == "acme-orders-dev-tfstate" &&
       google_storage_bucket_iam_member.state.role == "roles/storage.objectUser" &&
@@ -133,6 +156,23 @@ run "trust" {
   }
 
   assert {
+    condition = (google_service_account.deploy.disabled != true &&
+      google_iam_workload_identity_pool.github.disabled != true &&
+    google_iam_workload_identity_pool_provider.github.disabled != true)
+    error_message = "the account, the pool and the provider must be on"
+  }
+
+  assert {
+    condition = (google_iam_workload_identity_pool.github.mode != "TRUST_DOMAIN" &&
+      length(google_iam_workload_identity_pool.github.inline_trust_config) == 0 &&
+      length(google_iam_workload_identity_pool.github.attestation_rules) == 0 &&
+      length(google_iam_workload_identity_pool_provider.github.aws) == 0 &&
+      length(google_iam_workload_identity_pool_provider.github.saml) == 0 &&
+    length(google_iam_workload_identity_pool_provider.github.x509) == 0)
+    error_message = "nothing but GitHub's tokens may be trusted"
+  }
+
+  assert {
     condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.sub == \"repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0\""
     error_message = "the token's subject must equal deploy_subject"
   }
@@ -145,7 +185,8 @@ run "trust" {
   assert {
     condition = (google_service_account_iam_member.trust.service_account_id == "projects/acme-orders-dev/serviceAccounts/factory-deploy@acme-orders-dev.iam.gserviceaccount.com" &&
       google_service_account_iam_member.trust.role == "roles/iam.workloadIdentityUser" &&
-    google_service_account_iam_member.trust.member == "principal://iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/github/subject/7654321:dev")
+      google_service_account_iam_member.trust.member == "principal://iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/github/subject/7654321:dev" &&
+    length(google_service_account_iam_member.trust.condition) == 0)
     error_message = "only this repository's environment may act as the deploy identity"
   }
 
@@ -163,7 +204,6 @@ run "trust" {
 run "roles" {
   assert {
     condition = toset([for grant in google_project_iam_member.deploy : grant.role]) == toset([
-      "roles/aiplatform.user",
       "roles/artifactregistry.admin",
       "roles/backupdr.admin",
       "roles/bigquery.admin",
@@ -181,6 +221,11 @@ run "roles" {
   }
 
   assert {
+    condition     = alltrue([for grant in google_project_iam_member.deploy : length(grant.condition) == 0])
+    error_message = "these roles hold without a condition"
+  }
+
+  assert {
     condition = alltrue([for grant in concat(values(google_project_iam_member.deploy), [google_project_iam_member.storage, google_project_iam_member.grants]) :
     grant.project == "acme-orders-dev" && grant.member == "serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com"])
     error_message = "every role is on the boundary's project, for the deploy identity"
@@ -189,8 +234,8 @@ run "roles" {
   assert {
     condition = (google_project_iam_member.storage.role == "roles/storage.admin" &&
       length(google_project_iam_member.storage.condition) == 1 &&
-    google_project_iam_member.storage.condition[0].expression == "!resource.name.startsWith(\"projects/_/buckets/acme-orders-dev-tfstate\")")
-    error_message = "storage.admin must leave out the state bucket"
+    google_project_iam_member.storage.condition[0].expression == "resource.name != \"projects/_/buckets/acme-orders-dev-tfstate\" && !resource.name.startsWith(\"projects/_/buckets/acme-orders-dev-tfstate/\")")
+    error_message = "storage.admin must leave out the state bucket and all in it, and no other bucket"
   }
 }
 
@@ -200,12 +245,22 @@ run "grants" {
       length(google_project_iam_member.grants.condition) == 1 &&
       google_project_iam_member.grants.condition[0].expression == join("", [
         "api.getAttribute(\"iam.googleapis.com/modifiedGrantsByRole\", []).hasOnly([",
-        "\"roles/cloudsql.client\", \"roles/cloudsql.instanceUser\", \"roles/aiplatform.user\", ",
+        "\"roles/cloudsql.client\", \"roles/cloudsql.instanceUser\", \"projects/acme-orders-dev/roles/factoryModelUser\", ",
         "\"roles/storage.objectViewer\", \"roles/storage.objectUser\", ",
         "\"roles/bigquery.dataEditor\", \"roles/bigquery.jobUser\", ",
         "\"roles/logging.logWriter\", \"roles/monitoring.metricWriter\"])",
     ]))
     error_message = "it may grant or remove these nine roles and no other"
+  }
+}
+
+run "model_role" {
+  assert {
+    condition = (google_project_iam_custom_role.model_user.project == "acme-orders-dev" &&
+      google_project_iam_custom_role.model_user.role_id == "factoryModelUser" &&
+      google_project_iam_custom_role.model_user.permissions == toset(["aiplatform.endpoints.predict"]) &&
+    google_project_iam_custom_role.model_user.stage != "DISABLED")
+    error_message = "the role may call models, and nothing else"
   }
 }
 
@@ -255,9 +310,9 @@ run "deny" {
 
 run "network" {
   assert {
-    condition = toset([for grant in google_compute_subnetwork_iam_member.deploy : "${grant.project} ${grant.region} ${grant.subnetwork} ${grant.role} ${grant.member}"]) == toset([
-      "acme-network us-east1 apps roles/compute.networkUser serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com",
-      "acme-network europe-west3 data roles/compute.networkUser serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com",
+    condition = toset([for grant in google_compute_subnetwork_iam_member.deploy : "${grant.project} ${grant.region} ${grant.subnetwork} ${grant.role} ${grant.member} ${length(grant.condition)}"]) == toset([
+      "acme-network us-east1 apps roles/compute.networkUser serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com 0",
+      "acme-network europe-west3 data roles/compute.networkUser serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com 0",
     ])
     error_message = "the deploy identity may use each subnet, and nothing else on the host project"
   }
@@ -282,6 +337,18 @@ run "network_without_subnets" {
   assert {
     condition     = length(google_compute_subnetwork_iam_member.deploy) == 0
     error_message = "a network may come without subnets"
+  }
+}
+
+# ABANDON would leave a grant or a trust behind when the module drops it.
+run "deletion" {
+  assert {
+    condition = alltrue([for policy in [
+      google_storage_bucket.state.deletion_policy, google_service_account.deploy.deletion_policy,
+      google_iam_workload_identity_pool.github.deletion_policy, google_iam_workload_identity_pool_provider.github.deletion_policy,
+      google_iam_deny_policy.deploy.deletion_policy, google_project_iam_custom_role.model_user.deletion_policy,
+    ] : policy != "ABANDON"])
+    error_message = "nothing may stay behind unmanaged"
   }
 }
 

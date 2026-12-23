@@ -15,6 +15,12 @@ deploy identity that the team's pipeline runs as. The factory runs it for every 
 Outputs: `state` (`bucket`, and `prefix`, which is `apps/`) and `deploy_identity` (`deploy_as`, the
 service account's email; `auth`, `oidc`; `provider`, the provider's full name).
 
+If anything they rest on fails, the trust, the deny policy, a role or a grant, both outputs stay as
+the last complete run left them. In a new boundary they are missing, so it is not handed on. In an
+older one they look the same after a failed run as after a good one, because an email and a bucket
+name do not change. **So the pipeline must not publish a handoff after a failed apply.** Apply again
+first.
+
 It enables the APIs `cloudresourcemanager`, `iam`, `iamcredentials`, `storage` and `sts`, and leaves
 them on.
 
@@ -35,26 +41,33 @@ GitHub, made for this provider, whose subject equals `deploy_subject`. No key is
 
 The full subject is longer than the 127 bytes Google allows, so the provider's condition checks it.
 Google itself sees `<repository ID>:<environment>`, and only that principal may act as the service
-account `factory-deploy`. This last grant is made after the deny policy.
+account `factory-deploy`. This last grant is made after the deny policy and the role for models.
 
 ## What the deploy identity may do
 
-These roles on the project: `aiplatform.user`, `artifactregistry.admin`, `backupdr.admin`,
+These roles on the project: `artifactregistry.admin`, `backupdr.admin`,
 `bigquery.admin`, `cloudsql.admin`, `compute.instanceAdmin.v1`, `compute.loadBalancerAdmin`,
 `container.admin`, `iam.serviceAccountCreator`, `iam.serviceAccountDeleter`,
 `iam.serviceAccountUser`, `run.admin` and `serviceusage.serviceUsageAdmin`.
 
 Two more have a condition:
 
-- `storage.admin`, except on buckets whose name starts with the state bucket's. So a team can't
-  manage a bucket of its own called `<state_bucket>-something` either.
+- `storage.admin`, except on the state bucket and what is in it.
 - `resourcemanager.projectIamAdmin`, to grant and remove only `cloudsql.client`,
-  `cloudsql.instanceUser`, `aiplatform.user`, `storage.objectViewer`, `storage.objectUser`,
+  `cloudsql.instanceUser`, `factoryModelUser`, `storage.objectViewer`, `storage.objectUser`,
   `bigquery.dataEditor`, `bigquery.jobUser`, `logging.logWriter` and `monitoring.metricWriter`. An
   item whose workload needs another role adds it here in the same change. Google probably allows ten
   at most in one condition.
 
 On the network's host project it has `compute.networkUser` on each subnet, and nothing else.
+
+### Calling models
+
+`projects/<project>/roles/factoryModelUser` is made here, always, for apps that call Vertex AI models.
+It holds `aiplatform.endpoints.predict` and nothing else. Nobody gets `roles/aiplatform.user`: it can
+start custom training jobs, whose code runs by default as a Google service agent of the project.
+Security researchers found in 2024 that this agent could create, delete, read and write all of the
+project's buckets, the state bucket included. A team that trains models needs a change here.
 
 ## What it may not do
 
@@ -76,6 +89,23 @@ but none of its roles allows it.
 APIs can't be turned off because turning Compute Engine off and on may make its default service
 account again, with `roles/editor` in an older organization. The deploy identity could use that.
 
+One result: an item's service account can't be changed once it is made, not even its display name or
+description. The apply fails. Leave them as they are, or make a new account.
+
+### Before a release: check the deny list
+
+Google supports only some permissions in deny policies, and this list has not been compared with
+Google's yet. Whoever releases this item does that, each time the list changes:
+
+1. Compare each name in `denied`, in `roles.tf`, with Google's page
+   [Permissions supported in deny policies](https://docs.cloud.google.com/iam/docs/deny-permissions-support).
+2. If a name is not there, take it out of `denied` and of the test `deny`, and list it here as "not
+   granted by any role". First make sure of that: look the permission up in each role that the test
+   `roles` lists. `services.disable` and `consumerpolicy.update` are in `serviceUsageAdmin`. If one
+   of those is not supported, that role must be replaced.
+
+Not granted by any role, and not deniable: none known yet.
+
 ## Known limits
 
 Whoever controls the team's repository, or gets code into its pipeline, can still do this:
@@ -87,15 +117,23 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   - **So put no stronger service account in the project.** Set
     `iam.automaticIamGrantsForDefaultServiceAccounts` in the company's policies, so that no default
     service account gets `roles/editor`.
-- **Perhaps change the state bucket through Vertex AI.** `aiplatform.user` may start custom training
-  jobs. By default their code runs as a Google service agent of the project. Security researchers
-  found in 2024 that this agent could create, delete, read and write all of the project's buckets.
-  The deny policy and the condition on `storage.admin` do not cover the agent. Any workload that is
-  granted `aiplatform.user` could do the same.
+  - The same goes for GKE nodes and BigQuery scheduled queries: each can run as any service account
+    of the project.
+- **Perhaps read other buckets through a model.** A call to a model can name a file as `gs://...`. By
+  one unofficial report, Google's service agent reads that file, not the caller. Then an app with
+  `factoryModelUser` could read private buckets it has no access to, the state bucket included. A
+  call that writes its output to a bucket may have the same flaw.
+- **Make a lasting key where `identity_keys` is `allowed`.** `storage.admin` can make HMAC keys for any
+  service account of the project, `factory-deploy` included. Such a key reaches the state objects
+  from anywhere, without GitHub. Where the guardrail is `denied`, Google refuses those keys.
 - **Give the nine roles to anyone**, outsiders too: the condition checks the role, not who gets it.
-  `storage.objectViewer` on the project includes the state. It can also share its own buckets,
-  datasets, images and services. The organization policy `iam.allowedPolicyMemberDomains` limits
-  who can be given access.
+  `storage.objectViewer` on the project includes the state. The organization policy
+  `iam.allowedPolicyMemberDomains` limits who can be given access.
+- **Share what the project holds**: buckets, datasets, services, and disks, snapshots and images with
+  all the data on them. The same organization policy limits who with.
+- **Leave access behind.** Whatever it granted to outsiders stays after `deploy_subject` changes, or
+  the team loses the repository. If that happens, look through the access of the project and of its
+  buckets, datasets, images, disks, snapshots and services.
 - **Change which Data Access logs the project writes.** That setting is part of the project's access
   policy, and the condition probably lets it through. It can't change where logs go.
 - **Break its own boundary**: delete any service account, `factory-deploy` included, or the state
@@ -115,9 +153,12 @@ boundary's contents, restore the pool before creating them again.
 
 The tests use a simulated provider. Known from documentation, secondary sources or memory only:
 
-- **That a deny policy accepts each permission on the list.** Google supports only some. If it
-  refuses one, the apply fails with error 400 before anyone can sign in. A permission that no role
-  allows can then be taken off the list.
+- **That a deny policy accepts each permission on the list.** If Google refuses one, the apply should
+  fail with error 400, before anyone can sign in. See [the check](#before-a-release-check-the-deny-list).
+- That Google names the custom role in full, as `projects/<project>/roles/factoryModelUser`, when it
+  checks which roles are being granted. If it does not, granting it fails.
+- That `aiplatform.endpoints.predict` is enough to call a model, and what a call that names a bucket
+  can read and write.
 - What Google's roles hold. It can change them at any time.
 - Both conditions, on `storage.admin` and `projectIamAdmin`, and that creating and listing buckets
   still works under the first.

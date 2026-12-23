@@ -53,6 +53,7 @@ resource "google_service_account_iam_member" "trust" {
 
   depends_on = [
     google_iam_deny_policy.deploy,
+    google_project_iam_custom_role.model_user,
     google_iam_workload_identity_pool_provider.github,
   ]
 }
