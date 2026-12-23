@@ -73,6 +73,9 @@ def twice_runs(request, _pool, chain):
 
 @pytest.fixture(scope="session")
 def item_runs(request, _pool):
-    """The run of each selected item, as `{folder: Future}`."""
-    return {params["folder"]: _pool.submit(harness.run_item, harness.CATALOG / params["folder"])
-            for params in _selected(request, "test_item")}
+    """The run of each selected item, as `{folder: Future}`. test_wiring reads the same run."""
+    wired = {params["folder"] for params in _selected(request, "test_wiring")}
+    folders = dict.fromkeys([*(params["folder"] for params in _selected(request, "test_item")),
+                             *wired])
+    return {folder: _pool.submit(harness.run_item, harness.CATALOG / folder, folder in wired)
+            for folder in folders}
