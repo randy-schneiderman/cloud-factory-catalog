@@ -131,6 +131,15 @@ resource "terraform_data" "this" {
   }
 }
 
+resource "terraform_data" "extra" {
+  count = 0
+}
+
+data "terraform_remote_state" "none" {
+  count   = 0
+  backend = "local"
+}
+
 resource "terraform_data" "secret" {
   input = { user = "app", password = var.password }
 }
@@ -195,6 +204,34 @@ run "without_queue" {
 run "twice" {
   command = plan
 }
+
+# The runs below cannot show that something is absent.
+run "nothing" {
+  state_key = "nothing"
+
+  override_module {
+    target = module.queue
+  }
+
+  override_module {
+    target = module.store
+  }
+}
+
+run "targeted" {
+  command   = plan
+  state_key = "targeted"
+
+  plan_options {
+    target = [module.queue]
+  }
+}
+
+run "refreshed" {
+  plan_options {
+    mode = refresh-only
+  }
+}
 """,
     "aws/solutions/thing/tests/more.tftest.hcl": """\
 run "twice" {
@@ -215,6 +252,10 @@ module "inner" {
 resource "terraform_data" "plain" {
   input = "plain"
 }
+
+resource "terraform_data" "spare" {
+  count = 0
+}
 """,
     "aws/solutions/nested/main.tf": """\
 variable "off" {
@@ -230,6 +271,11 @@ module "outer" {
 module "off" {
   source = "../../modules/queue"
   count  = var.off ? 1 : 0
+}
+
+# So that a run shows something even when it overrides a whole module.
+resource "terraform_data" "root" {
+  input = "root"
 }
 """,
     "aws/solutions/nested/tests/nested.tftest.hcl": """\

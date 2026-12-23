@@ -6,6 +6,7 @@ this takes no run of its own: test_item's run serves both.
 """
 import json
 import re
+from functools import partial
 from pathlib import Path
 
 import harness
@@ -157,20 +158,51 @@ def _targets(block) -> list[str]:
     return found
 
 
-def _overridden(file: Path, run: str) -> list[str]:
-    """The module calls, as `outer.inner`, that `override_module` replaces in one run."""
+def _run_options(file: Path, run: str) -> tuple[list[str], str | None]:
+    """The module calls, as `outer.inner`, that `override_module` replaces in one run, and why the
+    run cannot show that something is absent, if its options say so."""
     if file.name.endswith(".json"):
         raise protection.UnreadableTerraform(f"{file.name}: is not read here; write the tests "
                                              "that use absent in a .tftest.hcl file")
     reader = protection._Reader(file.read_text(encoding="utf-8"), file.name)
     top = protection.Block("file", [], {}, [])
     reader.body(reader.tokens(), 0, top, nested=False)
-    return _targets(top) + [target for block in top.blocks
-                            if block.kind == "run" and block.labels == [run]
-                            for target in _targets(block)]
+    overridden, limit = _targets(top), None
+    for block in top.blocks:
+        if block.kind != "run" or block.labels != [run]:
+            continue
+        overridden += _targets(block)
+        for options in (inner for inner in block.blocks if inner.kind == "plan_options"):
+            if "target" in options.attributes:
+                limit = "has plan_options target"
+            elif [token.text for token in options.attributes.get("mode", [])] == ["refresh-only"]:
+                limit = "is refresh-only"
+    return overridden, limit
 
 
-def _absent_problem(address: str, resources: dict, modules: dict, overridden: list[str]):
+def _undeclared(address: str, parts, folder: Path, modules: dict, catalog: Path) -> str | None:
+    """Why the resource of an address is not one that the Terraform of its module declares."""
+    resource = parts[-1][0]
+    if resource.startswith("module."):
+        return None  # the address names a module call, which is checked by itself
+    calls = _call_key(parts)
+    root = catalog.resolve()
+    target = (root / folder / modules.get(calls, ".")).resolve()
+    if not target.is_relative_to(root):
+        return (f"{address}: module.{calls.replace('.', '.module.')} is not of the catalog, so "
+                "what it declares cannot be read")
+    where = target.relative_to(root).as_posix()
+    try:
+        module = protection.read_module(target)
+    except protection.UnreadableTerraform as error:
+        return f"{address}: what {where} declares cannot be read: {error}"
+    if resource not in {**module.resources, **module.data}:
+        return f"{address}: {where} declares no {resource}"
+    return None
+
+
+def _absent_problem(address: str, resources: dict, modules: dict, overridden: list[str],
+                    folder: Path, catalog: Path):
     """Why `address` is not shown to be absent, or None."""
     parts = _split(address)
     if parts is None:
@@ -188,6 +220,8 @@ def _absent_problem(address: str, resources: dict, modules: dict, overridden: li
         if key in overridden:
             return (f"{address}: module.{key.replace('.', '.module.')} is overridden in this run, "
                     "so this shows nothing")
+    if undeclared := _undeclared(address, parts, folder, modules, catalog):
+        return undeclared
     there = ", ".join(sorted(resources)) or "nothing"
     if wrong := _wrong_key(parts, resources):
         return f"{address}: {wrong}"
@@ -282,7 +316,8 @@ def _differences(path: str, wanted, found, sensitive, unknown):
 _MODULES = re.compile(r'(?:module\.[\w-]+(?:\[(?:"(?:\\.|[^"\\])*"|\d+)\])?\.)*')
 
 
-def _entry_problems(entry: dict, resources: dict, modules: dict, overridden: list[str]):
+def _entry_problems(entry: dict, resources: dict, absent):
+    """`absent(address)` says why an address is not shown to be absent, or None."""
     there = ", ".join(sorted(resources)) or "nothing"
     for address, attributes in entry.get("expect", {}).items():
         if address not in resources:
@@ -298,8 +333,8 @@ def _entry_problems(entry: dict, resources: dict, modules: dict, overridden: lis
                 for difference in _differences(name, wanted, values[name],
                                                _inside(sensitive, name), _inside(unknown, name)):
                     yield f"{address}: {difference}"
-    for address in entry.get("absent", []):
-        if problem := _absent_problem(address, resources, modules, overridden):
+    for address in entry.get("absent", []) if absent else []:
+        if problem := absent(address):
             yield problem
 
 
@@ -350,15 +385,24 @@ def wiring_problems(folder: Path, done: harness.ItemRun,
                             "one of them another name")
         else:
             file, resources = found[0]
-            try:
-                overridden = _overridden(catalog / folder / file, run) if "absent" in entry else []
-            except protection.UnreadableTerraform as error:
-                problems.append(f"{_file(folder)}: run {run}: absent: the overrides cannot be "
-                                f"read: {error}")
-                continue
+            absent = None
+            if "absent" in entry:
+                try:
+                    overridden, limit = _run_options(catalog / folder / file, run)
+                except protection.UnreadableTerraform as error:
+                    problems.append(f"{_file(folder)}: run {run}: absent: the overrides cannot "
+                                    f"be read: {error}")
+                else:
+                    # A run that left something out would pass for one that shows it is not there.
+                    if why := limit or (None if resources else "shows no resources"):
+                        problems.append(f"{_file(folder)}: run {run}: absent: the run {why}, so "
+                                        "it cannot show that anything is absent")
+                    else:
+                        absent = partial(_absent_problem, resources=resources,
+                                         modules=done.modules, overridden=overridden,
+                                         folder=folder, catalog=catalog)
             problems += [f"{_file(folder)}: run {run}: {problem}"
-                         for problem in _entry_problems(entry, resources, done.modules,
-                                                        overridden)]
+                         for problem in _entry_problems(entry, resources, absent)]
     if _required(folder):
         problems += _unchecked(folder, done, entries, catalog)
     return problems

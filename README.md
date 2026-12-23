@@ -265,7 +265,7 @@ under that name only:
       multi_az: true
     module.service.module.task_role.aws_iam_role_policy.this[0]:
       policy: {json: {Statement: [{Action: ["secretsmanager:GetSecretValue"]}]}}
-  absent: [module.service.aws_lb_listener.http]
+  absent: [module.service.module.task_role.aws_iam_role_policy_attachment.this]
 ```
 
 Every solution and blueprint, other than `foundation`, `account` and `boundary`, that calls a module
@@ -295,8 +295,12 @@ too when:
 - the module is replaced by `override_module` in that run
 - it names a resource in a module in which the run has nothing
 
-A module call with no instance, as with `count = 0`, may be named. A misspelled resource type or name
-still passes.
+A module call with no instance, as with `count = 0`, may be named.
+
+A resource under `absent` must also be one that the `.tf` files of its module declare: that is how a
+misspelled type or name fails. So a resource that the module does not have at all cannot be listed,
+nor one in a module from outside the catalog. A run cannot be used for `absent` when it shows no
+resources, has `plan_options` with `target`, or is `refresh-only`.
 
 **A value** is compared like this:
 
