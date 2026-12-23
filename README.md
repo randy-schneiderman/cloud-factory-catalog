@@ -43,7 +43,7 @@ an empty home folder, so it cannot read a stored login.
 ```sh
 # every day: one cloud, or one item with -k <name>
 python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py \
-  tests/test_protection.py -k aws
+  tests/test_protection.py tests/test_wiring.py -k aws
 
 # before a merge: everything
 python3 -m pytest -q
@@ -57,6 +57,7 @@ git ignores. `terraform init` runs one at a time, also when two test runs share 
 | Test file | What it runs |
 |---|---|
 | `test_items.py` | each item's format check, `validate` and own tests; the factory's check of every `item.yaml` |
+| `test_wiring.py` | what each item [hands to its modules](#what-an-item-hands-to-its-modules), read from the run `test_items.py` makes |
 | `test_chain.py` | foundation, account, boundary, handoff and app in order, each fed by the one before |
 | `test_shared.py` | each solution and blueprint against [`shared_settings.yaml`](#settings-every-cloud-shares) |
 | `test_protection.py` | each item's [`tests/protection.yaml`](#protections-that-terraforms-tests-cannot-see) |
@@ -76,6 +77,7 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
    | `README.md` | what it builds, its limits, and what is not proven live |
    | `tests/*.tftest.hcl` | its own tests. An item without one fails |
    | `tests/example.yaml` | solutions and blueprints for teams: a value for each required setting and nothing else. `{}` if there are none |
+   | `tests/wiring.yaml` | solutions and blueprints that call a module: [what they hand to it](#what-an-item-hands-to-its-modules) |
 
 2. Write the tests against the simulated provider that all of the cloud's items share:
 
@@ -89,7 +91,7 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
 
    Without the second one, a `time_sleep` really waits.
 3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py
-   tests/test_protection.py -k <name>`.
+   tests/test_protection.py tests/test_wiring.py -k <name>`.
 
 Repeat every rule of a setting in `item.yaml` as a `validation` of the variable. A value that
 comes from another item's output is unknown when the factory checks the spec. Every integer setting
@@ -248,6 +250,69 @@ nested:
 # More settings that hold a name.
 also: [workspace_name]
 ```
+
+### What an item hands to its modules
+
+A `*.tftest.hcl` cannot read what is inside a child module, so a setting that a solution drops or
+swaps on the way there passes every test. List what your item relies on in its `tests/wiring.yaml`,
+under that name only:
+
+```yaml
+- run: wired           # a run of the item's own tests
+  expect:              # resource address: the attributes to compare
+    module.database.aws_db_instance.this:
+      backup_retention_period: 14
+      multi_az: true
+    module.service.module.task_role.aws_iam_role_policy.this[0]:
+      policy: {json: {Statement: [{Action: ["secretsmanager:GetSecretValue"]}]}}
+  absent: [module.service.module.task_role.aws_iam_role_policy_attachment.this]
+```
+
+Every solution and blueprint, other than `foundation`, `account` and `boundary`, that calls a module
+or another item must name under `expect` at least one address in each, except `modules/names`. A
+folder of its own that it calls is no item, so what that folder calls counts too. Any other item may
+have the file too.
+
+`python3 -m pytest -q tests/test_items.py tests/test_wiring.py -k <name>` checks it. The two share
+one run of Terraform.
+
+**The run** is one in `tests/*.tftest.hcl`, with a name no other file of the item uses. A run that
+applies is best: at plan time, IDs and other computed values are not known. So that a dropped or
+swapped setting shows:
+
+- set each setting the item hands on to a value other than both the item's default and the module's
+- give IDs that must be told apart their own values with `override_resource`, in a run with its own
+  `state_key`. The mocks give every resource of a type the same ID and ARN
+- do not use `override_module` on a module you look into: it then has no resources
+
+**An address** is written as Terraform writes it, with `[0]` or `["key"]` where there is one. When
+one is not found, the message lists those the run has. `absent` also fails for any instance of the
+address, and for everything inside a module. So that a misspelled address does not pass, it fails
+too when:
+
+- a module call in the address does not exist
+- it has an index the block cannot have: the run has that block without one, or with the other kind
+- the module is replaced by `override_module` in that run
+- it names a resource in a module in which the run has nothing
+
+A module call with no instance, as with `count = 0`, may be named.
+
+A resource under `absent` must also be one that the `.tf` files of its module declare: that is how a
+misspelled type or name fails. So a resource that the module does not have at all cannot be listed,
+nor one in a module from outside the catalog. A run cannot be used for `absent` when it shows no
+resources, has `plan_options` with `target`, or is `refresh-only`.
+
+**A value** is compared like this:
+
+- a map: every name you give must be there and match. More names may be there, so an extra label or
+  setting goes unnoticed. `{}` matches only an empty map
+- a list, such as a nested block, which Terraform shows as a list also when there is one: the same
+  number of entries, in the order Terraform shows them
+- `{json: ...}`: a string of JSON, such as a policy, compared by the same two rules
+- anything else: the same value of the same type, so `"512"` is not `512`
+- a sensitive value is compared, and printed as `(sensitive)`
+
+Only the attributes you name are compared. A plan does not show data sources.
 
 ## Release an item
 
