@@ -1,0 +1,30 @@
+# Every resource and module call: one more grant or disk would not be seen by the tests.
+resources:
+  - google_project_service.this
+  - module.identity
+  - module.resource_name
+  - google_project_iam_member.vm
+  - google_compute_disk.boot
+  - google_compute_resource_policy.snapshots
+  - google_compute_disk_resource_policy_attachment.snapshots
+  - google_compute_instance.this
+  - google_backup_dr_backup_vault.this
+  - google_backup_dr_backup_plan.this
+  - google_backup_dr_backup_plan_association.this
+# A change that would replace the disk, and with it the VM, is refused at plan time: nothing is
+# touched and the backups go on.
+prevent_destroy: [google_compute_disk.boot]
+# A newer image in the family must not replace the disk.
+ignore_changes:
+  google_compute_disk.boot: [image]
+depends_on:
+  # A removal that stops at the VM's protection leaves the snapshot schedule on the disk.
+  google_compute_instance.this:
+    - google_compute_disk_resource_policy_attachment.snapshots
+    - google_project_iam_member.vm
+  google_compute_disk.boot: [google_project_service.this]
+  google_compute_resource_policy.snapshots: [google_project_service.this]
+  google_backup_dr_backup_vault.this: [google_project_service.this]
+refusals:
+  - set: {subnet: nowhere}
+    says: ["subnet must be one of the network's subnets", "boundary's region"]

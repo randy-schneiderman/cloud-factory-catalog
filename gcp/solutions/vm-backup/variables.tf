@@ -1,0 +1,77 @@
+variable "context" {
+  description = "Where the item runs, as the factory passes it."
+  type        = any
+
+  validation {
+    condition = length([for subnet in try(var.context.network.subnets, []) : subnet
+    if split("/", subnet)[3] == var.context.boundary.region]) > 0
+    error_message = "context.network must have a subnet in the boundary's region, for the VM's address."
+  }
+}
+
+variable "name" {
+  description = "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+  type        = string
+  default     = "vm"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,18}[a-z0-9]$", var.name))
+    error_message = "name must be 2 to 20 lower-case letters, digits and hyphens, starting with a letter and not ending with a hyphen."
+  }
+}
+
+variable "size" {
+  description = "How big to make what this item runs."
+  type        = string
+  default     = "small"
+
+  validation {
+    condition     = contains(["small", "medium", "large"], var.size)
+    error_message = "size must be small, medium or large."
+  }
+}
+
+variable "disk_gb" {
+  description = "Size of the VM's disk in gigabytes."
+  type        = number
+  default     = 50
+
+  validation {
+    condition     = var.disk_gb >= 20 && var.disk_gb <= 1024 && floor(var.disk_gb) == var.disk_gb
+    error_message = "disk_gb must be a whole number from 20 to 1024."
+  }
+}
+
+variable "backup_days" {
+  description = "How many days backups are kept."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.backup_days >= 7 && var.backup_days <= 365 && floor(var.backup_days) == var.backup_days
+    error_message = "backup_days must be a whole number from 7 to 365."
+  }
+}
+
+variable "snapshot_days" {
+  description = "How many days disk snapshots are kept for a quick restore."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.snapshot_days >= 1 && var.snapshot_days <= 5 && floor(var.snapshot_days) == var.snapshot_days
+    error_message = "snapshot_days must be a whole number from 1 to 5."
+  }
+}
+
+variable "subnet" {
+  description = "Name of the subnet to use. Null: the network's first one in the boundary's region."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.subnet == null || contains([for subnet in try(var.context.network.subnets, []) : split("/", subnet)[5]
+    if split("/", subnet)[3] == var.context.boundary.region], coalesce(var.subnet, "-"))
+    error_message = "subnet must be one of the network's subnets in the boundary's region: ${join(", ", [for subnet in try(var.context.network.subnets, []) : split("/", subnet)[5] if split("/", subnet)[3] == var.context.boundary.region])}."
+  }
+}

@@ -1,0 +1,44 @@
+schema: catalog-item/v1
+item: gcp/vm-backup
+tier: solution
+version: 0.1.0
+fits: A private Linux virtual machine on the company network, with disk snapshots and daily backups in a backup vault
+needs_network: true
+uses: [gcp/workload-identity@0.1.0]
+outputs: [instance_id, private_ip, instance_identity]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+  required: []
