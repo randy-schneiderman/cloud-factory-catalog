@@ -92,6 +92,11 @@ vm-backup:
       minimum: 1
       maximum: 5
       default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000
   required: []
   outputs: [instance_id, private_ip, instance_identity]
 
