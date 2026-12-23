@@ -438,10 +438,15 @@ resource "terraform_data" "last" {
 """
 
 
-def protection_problems(tmp_path, rules: str, main_tf: str = _GUARDED, path: str = _ITEM):
+def protection_problems(tmp_path, rules: str, main_tf: str = _GUARDED, path: str = _ITEM,
+                        files: dict | None = None):
+    """`files` are more files of the item, by their path inside it."""
     catalog = tmp_path / "catalog"
     shutil.rmtree(catalog, ignore_errors=True)
-    stubs.write_protected(catalog, path, main_tf, rules)
+    folder = stubs.write_protected(catalog, path, main_tf, rules)
+    for name, content in (files or {}).items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content)
     return protection.static_problems(Path(path), catalog)
 
 
@@ -549,7 +554,7 @@ def test_create_before_destroy_can_come_through_a_module(tmp_path):
     main_tf = _MODULES + ('resource "a_b" "made_from" {\n  name = module.is_given.name\n'
                           '  lifecycle {\n    create_before_destroy = true\n  }\n}\n')
     one_problem(tmp_path, "no_create_before_destroy: [a_b.first]", "a_b.made_from",
-                main_tf=main_tf)
+                main_tf=main_tf, files={"given/main.tf": "", "waits/main.tf": ""})
 
 
 _READS = """\
@@ -611,17 +616,23 @@ def test_a_wrong_protection_file_is_refused(tmp_path, rules, words):
     one_problem(tmp_path, rules, *words)
 
 
-@pytest.mark.parametrize("item", ("foundation", "account"))
-def test_foundation_and_account_must_protect_something(tmp_path, item):
+@pytest.mark.parametrize("item", ("foundation", "account", "boundary"))
+def test_the_factorys_items_must_protect_something(tmp_path, item):
     path = f"gcp/solutions/{item}"
     stubs.write_protected(tmp_path, path)
     stubs.write_protected(tmp_path, "gcp/solutions/other")
     assert [folder.as_posix() for folder in protection.protected_items(tmp_path)] == [path]
     assert protection.static_problems(Path(path), tmp_path) == [
-        f"{path}/tests/protection.yaml: is missing; {item} must list what has prevent_destroy"]
-    (tmp_path / path / "tests" / "protection.yaml").write_text("prevent_destroy: []\n")
-    problems = protection.static_problems(Path(path), tmp_path)
-    assert len(problems) == 1 and "prevent_destroy" in problems[0]
+        f"{path}/tests/protection.yaml: is missing; {item} must list its resources and what has "
+        "prevent_destroy"]
+    file = tmp_path / path / "tests" / "protection.yaml"
+    for rules, key in (("resources: [terraform_data.this]\n", "prevent_destroy"),
+                       ("prevent_destroy: [terraform_data.this]\n", "resources")):
+        file.write_text(rules)
+        assert protection.static_problems(Path(path), tmp_path) == [
+            f"{path}/tests/protection.yaml: {key}: {item} must have it"]
+    file.write_text("resources: [terraform_data.this]\nprevent_destroy: [terraform_data.this]\n")
+    assert protection.static_problems(Path(path), tmp_path) == []
 
 
 @pytest.mark.parametrize("main_tf", (
@@ -641,7 +652,7 @@ def test_terraform_that_cannot_be_read_fails(tmp_path, main_tf):
 
 @pytest.mark.parametrize("name", ("more.tf.json", "override.tf", "main_override.tf"))
 def test_files_that_are_not_read_fail(tmp_path, name):
-    folder = stubs.write_protected(tmp_path, _ITEM, protection="refusals: []\n")
+    folder = stubs.write_protected(tmp_path, _ITEM, protection="prevent_destroy: [a_b.c]\n")
     (folder / name).write_text("{}")
     with pytest.raises(protection.UnreadableTerraform, match=name):
         protection.static_problems(Path(_ITEM), tmp_path)
@@ -681,7 +692,8 @@ def test_a_refusal_needs_only_what_it_changes_on_a_foundation(tmp_path):
     main_tf = stubs.PROTECTED + "".join(
         f'variable "{name}" {{\n  type = any\n}}\n'
         for name in ("company", "starting_point", "org", "hierarchy", "tags"))
-    rules = "prevent_destroy: [terraform_data.this]\n" + _refusals(_NOWHERE, "[workloads/prod]")
+    rules = ("resources: [terraform_data.this]\nprevent_destroy: [terraform_data.this]\n"
+             + _refusals(_NOWHERE, "[workloads/prod]"))
     path = "aws/solutions/foundation"
     # The test company approves each item at its version.
     (tmp_path / "catalog" / path).mkdir(parents=True)
@@ -711,3 +723,147 @@ def test_refusals_of_later_items_start_from_the_chain(tmp_path, item, asked):
     folder = Path("gcp/solutions") / item
     assert protection._base(folder, tmp_path, lambda cloud: Built()) == {"tags": {"a": "${b} %{c}"}}
     assert calls == [asked]
+
+
+# ---- what a module call, a base, an empty entry or a misnamed file would hide ----
+
+_CALLS = """\
+resource "a_b" "first" {}
+
+module "given" {
+  source = "%s"
+  name   = a_b.first.id
+}
+
+module "apart" {
+  source = "hashicorp/thing/aws"
+}
+"""
+_NOT_FIRST = "no_create_before_destroy: [a_b.first]"
+_REPLACING = 'resource "a_b" "inner" {\n  lifecycle {\n    create_before_destroy = true\n  }\n}\n'
+_DEEPER = {"given/main.tf": 'module "deeper" {\n  source = "../deeper"\n}\n'}
+
+
+def test_a_called_module_must_not_replace_first(tmp_path):
+    assert protection_problems(tmp_path, _NOT_FIRST, _CALLS % "./given", files={
+        **_DEEPER, "deeper/main.tf": 'resource "a_b" "inner" {}\n'}) == []
+    one_problem(tmp_path, _NOT_FIRST, "module.given", "a_b.inner", main_tf=_CALLS % "./given",
+                files={"given/main.tf": _REPLACING})
+    one_problem(tmp_path, _NOT_FIRST, "module.deeper", "a_b.inner", main_tf=_CALLS % "./given",
+                files={**_DEEPER, "deeper/main.tf": _REPLACING})
+
+
+@pytest.mark.parametrize("source", (
+    "hashicorp/thing/aws", "git::https://example.com/a.git//b", "/opt/thing", "./gone"))
+def test_a_called_module_that_cannot_be_read_fails(tmp_path, source):
+    one_problem(tmp_path, _NOT_FIRST, "module.given", source, main_tf=_CALLS % source)
+
+
+_HANDED = """\
+resource "a_definition" "this" {}
+
+locals {
+  shown = a_definition.this.display_name
+}
+
+module "names" {
+  source = "./names"
+  %s
+}
+
+resource "a_assignment" "this" {
+  policy_id  = a_definition.this.id
+  name       = module.names.value
+  depends_on = [module.names]
+}
+"""
+
+
+@pytest.mark.parametrize("argument,read", (
+    ("name = a_definition.this.display_name", "display_name"),
+    ("name = local.shown", "display_name"),
+    ("for_each = a_definition.this", "the whole"),
+))
+def test_reading_through_a_module_is_found(tmp_path, argument, read):
+    one_problem(tmp_path, _READS_ONLY_ID, "reads_only", read, "a_definition.this",
+                main_tf=_HANDED % argument)
+
+
+def test_giving_a_module_the_id_is_fine(tmp_path):
+    assert protection_problems(tmp_path, _READS_ONLY_ID, _HANDED % "name = a_definition.this.id") == []
+
+
+def test_an_entry_the_base_already_meets_is_refused(tmp_path):
+    main_tf = stubs.PROTECTED + "".join(
+        f'variable "{name}" {{\n  type = any\n}}\n'
+        for name in ("starting_point", "org", "hierarchy", "tags")) + (
+        'variable "company" {\n  type = string\n  validation {\n'
+        '    condition     = var.company != "acme"\n'
+        '    error_message = "The company may not be acme."\n  }\n}\n')
+    path = "aws/solutions/foundation"
+    (tmp_path / "catalog" / path).mkdir(parents=True)
+    (tmp_path / "catalog" / path / "item.yaml").write_text("version: 0.1.0\n")
+    rules = ("resources: [terraform_data.this]\nprevent_destroy: [terraform_data.this]\n"
+             + _refusals("{policies: []}", "[may not be acme]")
+             + f"  - set: {_NOWHERE}\n    says: [workloads/prod]\n")
+    problems = refusal_problems(tmp_path, rules, path, main_tf)
+    assert len(problems) == 1, problems
+    assert "refusals[0]" in problems[0] and "already" in problems[0]
+
+
+@pytest.mark.parametrize("rules,key", (
+    ("{}", "the file"),
+    ("resources: []", "resources"),
+    ("prevent_destroy: []", "prevent_destroy"),
+    ("create_before_destroy: []", "create_before_destroy"),
+    ("no_create_before_destroy: []", "no_create_before_destroy"),
+    ("ignore_changes: {}", "ignore_changes"),
+    ("ignore_changes: {terraform_data.kept: []}", "ignore_changes"),
+    ("depends_on: {}", "depends_on"),
+    ("depends_on: {terraform_data.last: []}", "depends_on"),
+    ("reads_only: {}", "reads_only"),
+    ("reads_only: {terraform_data.last: {}}", "reads_only"),
+    ("reads_only: {terraform_data.last: {terraform_data.kept: []}}", "reads_only"),
+    ("refusals: []", "refusals"),
+    ("refusals: [{set: {}, says: [x]}]", "refusals.0.set"),
+))
+def test_an_empty_declaration_is_refused(tmp_path, rules, key):
+    one_problem(tmp_path, rules, f"protection.yaml: {key}")
+
+
+@pytest.mark.parametrize("name", (
+    "tests/protection.yml", "tests/protection.json", "protection.yaml", "protection.yml"))
+def test_a_misnamed_protection_file_is_refused(tmp_path, name):
+    for rules in (None, "prevent_destroy: [terraform_data.this]\n"):
+        shutil.rmtree(tmp_path / "aws", ignore_errors=True)
+        folder = stubs.write_protected(tmp_path, _ITEM, protection=rules)
+        (folder / name).write_text("prevent_destroy: [a_b.c]\n")
+        assert [item.as_posix() for item in protection.protected_items(tmp_path)] == [_ITEM]
+        assert protection.static_problems(Path(_ITEM), tmp_path) == [
+            f"{_ITEM}/{name}: is not read; the file is tests/protection.yaml"]
+
+
+def test_hidden_terraform_files_are_skipped(tmp_path):
+    assert protection_problems(tmp_path, "prevent_destroy: [terraform_data.kept]", files={
+        ".#main.tf": "not Terraform {", ".hidden.tf": 'resource "a_b" "c" {}\n'}) == []
+
+
+_LISTED = """\
+resource "a_b" "one" {}
+resource "a_b" "two" {
+  for_each = var.all
+}
+data "a_b" "read" {}
+module "called" {
+  source = "./called"
+}
+"""
+
+
+def test_the_resources_are_listed_exactly(tmp_path):
+    assert protection_problems(tmp_path, "resources: [a_b.one, a_b.two]", _LISTED) == []
+    one_problem(tmp_path, "resources: [a_b.one]", "resources", "a_b.two", main_tf=_LISTED)
+    one_problem(tmp_path, "resources: [a_b.one, a_b.two, a_b.gone]", "resources", "a_b.gone",
+                main_tf=_LISTED)
+    one_problem(tmp_path, "resources: [a_b.one, a_b.two, data.a_b.read]", "data.a_b.read",
+                main_tf=_LISTED)

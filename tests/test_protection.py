@@ -20,8 +20,12 @@ from cloud_factory.errors import SpecError
 from cloud_factory.render import render_account, render_foundation
 from jsonschema import Draft202012Validator
 
-# Items that hold what a company cannot lose: they must have a protection.yaml.
-_MUST_PROTECT = ("foundation", "account")
+# The factory's own items. They hold what a company cannot lose, and one added grant, trust or key
+# there widens a team's rights: they must have a protection.yaml with these keys.
+_MUST_PROTECT = ("foundation", "account", "boundary")
+_MUST_HAVE = ("prevent_destroy", "resources")
+# Those of them that the harness can render without running the chain.
+_RENDERED = ("foundation", "account")
 
 
 # ---- reading HCL ----
@@ -182,6 +186,8 @@ class Module:
 def read_module(folder: Path) -> Module:
     module = Module()
     for file in sorted([*folder.glob("*.tf"), *folder.glob("*.tf.json")]):
+        if file.name.startswith("."):
+            continue  # Terraform skips hidden files
         if file.name.endswith(".json") or re.fullmatch(r"(.*_)?override\.tf", file.name):
             raise UnreadableTerraform(f"{file.name}: is not read here; write it in a plain "
                                       ".tf file")
@@ -287,24 +293,52 @@ def _depends_on(module: Module, address: str, target: str,
 
 
 def _reads(module: Module, address: str, target: str):
-    """Each attribute of `target` that `address` reads, itself or through locals, with the local."""
-    todo = [(None, tokens) for _, tokens in
-            _expressions(module.blocks()[address], but=("depends_on", "replace_triggered_by"))]
+    """Each attribute of `target` that `address` reads, itself or through locals and what module
+    calls are given, with the local or module call."""
+    ordering = ("depends_on", "replace_triggered_by")
+    todo = [(None, tokens) for _, tokens in _expressions(module.blocks()[address], but=ordering)]
     seen = set()
     while todo:
         through, tokens = todo.pop()
         for other, attribute in _references(module, tokens):
             if other == target:
                 yield attribute, through
-            elif other in module.locals and other not in seen:
+            elif other not in seen and other in module.locals:
                 seen.add(other)
                 todo.append((other, module.locals[other]))
+            elif other not in seen and other in module.modules:
+                # What it gives back may be anything it was given.
+                seen.add(other)
+                todo += [(other, value) for _, value in
+                         _expressions(module.modules[other], but=ordering)]
 
 
 def _lifecycle(block: Block, name: str) -> list[str]:
     """The tokens of a lifecycle setting, as text."""
     return [token.text for inner in block.blocks if inner.kind == "lifecycle"
             for token in inner.attributes.get(name, [])]
+
+
+def _replacing(module: Module) -> list[str]:
+    """The resources that set create_before_destroy."""
+    return [address for address, block in module.resources.items()
+            if _lifecycle(block, "create_before_destroy") not in ([], ["false"])]
+
+
+def _replaced_inside(folder: Path, name: str, call: Block):
+    """What in the module called as `name` from `folder`, or in one it calls, sets
+    create_before_destroy, or keeps that from being seen."""
+    value = call.attributes.get("source", [])
+    source = value[0].text if len(value) == 1 and value[0].kind == "str" else ""
+    if not source.startswith(("./", "../")) or not (folder / source).is_dir():
+        yield (f'the source of {name}, "{source}", is not a local folder, so it cannot be seen '
+               "whether it replaces first")
+        return
+    called = read_module(folder / source)
+    for address in _replacing(called):
+        yield f"create_before_destroy on {address} in {name}"
+    for inner, block in called.modules.items():
+        yield from _replaced_inside(folder / source, f"{name}.{inner}", block)
 
 
 def _listed(tokens: list[str]) -> set[str]:
@@ -321,17 +355,19 @@ def _listed(tokens: list[str]) -> set[str]:
 
 # ---- protection.yaml ----
 
+# Nothing may be empty: an empty entry would look like a check and be none.
 def _list_of(items):
-    return {"type": "array", "items": items}
+    return {"type": "array", "items": items, "minItems": 1}
 
 
 def _map_of(values):
-    return {"type": "object", "additionalProperties": values}
+    return {"type": "object", "additionalProperties": values, "minProperties": 1}
 
 
 _WORD = {"type": "string", "minLength": 1}
 _WORDS = _list_of(_WORD)
-_SCHEMA = {"type": "object", "additionalProperties": False, "properties": {
+_SCHEMA = {"type": "object", "additionalProperties": False, "minProperties": 1, "properties": {
+    "resources": _WORDS,
     "prevent_destroy": _WORDS,
     "create_before_destroy": _WORDS,
     "no_create_before_destroy": _WORDS,
@@ -340,7 +376,7 @@ _SCHEMA = {"type": "object", "additionalProperties": False, "properties": {
     "reads_only": _map_of(_map_of(_WORDS)),
     "refusals": _list_of({
         "type": "object", "additionalProperties": False, "required": ["set", "says"],
-        "properties": {"set": {"type": "object"}, "says": {**_WORDS, "minItems": 1}}}),
+        "properties": {"set": {"type": "object", "minProperties": 1}, "says": _WORDS}}),
 }}
 
 
@@ -348,26 +384,40 @@ def _file(folder: Path) -> str:
     return f"{folder.as_posix()}/tests/protection.yaml"
 
 
+def _misnamed(folder: Path, catalog: Path) -> list[str]:
+    """Files that look meant as the item's protection.yaml and would not be read."""
+    here = catalog / folder
+    found = (file.relative_to(here).as_posix() for pattern in ("protection.*", "tests/protection.*")
+             for file in here.glob(pattern))
+    return sorted(name for name in found if name != "tests/protection.yaml")
+
+
 def protected_items(catalog: Path = harness.CATALOG) -> list[Path]:
     """The folders of the items with something to check."""
     return [folder for folder in harness.item_folders(catalog)
-            if folder.name in _MUST_PROTECT or (catalog / _file(folder)).is_file()]
+            if folder.name in _MUST_PROTECT or (catalog / _file(folder)).is_file()
+            or _misnamed(folder, catalog)]
 
 
 def _load(folder: Path, catalog: Path) -> tuple[dict, list[str]]:
     """The item's protection.yaml, and what is wrong with its shape."""
+    misnamed = [f"{folder.as_posix()}/{name}: is not read; the file is tests/protection.yaml"
+                for name in _misnamed(folder, catalog)]
+    if misnamed:
+        return {}, misnamed
     file = catalog / _file(folder)
     if not file.is_file():
-        return {}, [f"{_file(folder)}: is missing; {folder.name} must list what has "
-                    "prevent_destroy"]
+        return {}, [f"{_file(folder)}: is missing; {folder.name} must list its resources and what "
+                    "has prevent_destroy"]
     try:
         rules = load_yaml(file)
     except SpecError:  # not a set of `name: value` lines, or not YAML at all
         return {}, [f"{_file(folder)}: the file: must be a set of `name: value` lines"]
     problems = [f"{_file(folder)}: {'.'.join(map(str, error.absolute_path)) or 'the file'}: "
                 f"{error.message}" for error in Draft202012Validator(_SCHEMA).iter_errors(rules)]
-    if not problems and folder.name in _MUST_PROTECT and not rules.get("prevent_destroy"):
-        problems = [f"{_file(folder)}: prevent_destroy: {folder.name} must have at least one entry"]
+    if not problems and folder.name in _MUST_PROTECT:
+        problems = [f"{_file(folder)}: {key}: {folder.name} must have it"
+                    for key in _MUST_HAVE if key not in rules]
     return rules, problems
 
 
@@ -388,14 +438,19 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
         problem(key, f"the module has no {'resource' if among is None else 'block'} {address}")
         return False
 
+    if "resources" in rules:
+        for address in sorted(set(module.resources) - set(rules["resources"])):
+            problem("resources", f"{address} is not listed")
+        for address in sorted(set(rules["resources"]) - set(module.resources)):
+            problem("resources", f"the module has no resource {address}")
+
     for key in ("prevent_destroy", "create_before_destroy"):
         for address in rules.get(key, []):
             if known(key, address) and _lifecycle(module.resources[address], key) != ["true"]:
                 problem(key, f"{address} must have `{key} = true` in its lifecycle block")
 
     # Terraform extends create_before_destroy to everything the resource depends on.
-    replacing = [address for address, block in module.resources.items()
-                 if _lifecycle(block, "create_before_destroy") not in ([], ["false"])]
+    replacing = _replacing(module)
     for address in rules.get("no_create_before_destroy", []):
         if not known("no_create_before_destroy", address):
             continue
@@ -403,6 +458,11 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
             if other == address or _depends_on(module, other, address, through_inputs=True):
                 problem("no_create_before_destroy", f"{address} is replaced before it is "
                         f"destroyed, because of create_before_destroy on {other}")
+        for call, block in module.modules.items():
+            if _depends_on(module, call, address, through_inputs=True):
+                for found in _replaced_inside(catalog / folder, call, block):
+                    problem("no_create_before_destroy", f"{address}, which {call} depends on: "
+                            f"{found}")
 
     for address, names in rules.get("ignore_changes", {}).items():
         if not known("ignore_changes", address):
@@ -471,7 +531,7 @@ def _base(folder: Path, catalog: Path, chain) -> dict:
     cloud, tier, name = folder.parts
     if tier == "modules":
         return {}
-    if name in _MUST_PROTECT:
+    if name in _RENDERED:
         company = harness.company_for(cloud, catalog=catalog)
         approved = {f"{cloud}/{name}": _Stands()}
         if name == "foundation":
@@ -542,6 +602,11 @@ def _plan_refusals(folder: Path, workdir: Path, catalog: Path, module: Module,
     return found
 
 
+def _says(messages: list[str], words: list[str]) -> bool:
+    """Whether one message holds every word."""
+    return any(all(word in message for word in words) for message in messages)
+
+
 def refusal_problems(folder: Path, workdir: Path, catalog: Path = harness.CATALOG,
                      chain=None) -> list[str]:
     """What the item does not refuse as protection.yaml says. `workdir` must not hold the item yet.
@@ -560,12 +625,18 @@ def refusal_problems(folder: Path, workdir: Path, catalog: Path = harness.CATALO
                             f"variable {', '.join(unknown)}")
         else:
             cases[f"refusal{number}"] = {**base, **refusal["set"]}
-    found = _plan_refusals(folder, workdir, catalog, module, cases) if cases else {}
-    for name, variables in cases.items():
+    # The base is planned too: what it is refused for by itself shows nothing about `set`.
+    found = _plan_refusals(folder, workdir, catalog, module,
+                           {"base": base, **cases}) if cases else {}
+    for name in cases:
         number = int(name.removeprefix("refusal"))
         says = refusals[number]["says"]
         messages = found.get(name, [])
-        if any(all(word in message for word in says) for message in messages):
+        if _says(found.get("base", []), says):
+            problems.append(f"{_file(folder)}: refusals[{number}]: the base is already refused "
+                            f"with {', '.join(says)}, so this shows nothing about set")
+            continue
+        if _says(messages, says):
             continue
         said = ("it was refused with:\n" + "\n".join(messages) if messages
                 else "it was not refused" + "".join(

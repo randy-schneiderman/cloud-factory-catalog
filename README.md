@@ -123,10 +123,14 @@ kubernetes_version: ["1.31", "2.0"]
 ### Protections that Terraform's tests cannot see
 
 A `*.tftest.hcl` cannot see lifecycle settings, the order of resources or the words of a refusal.
-List what your item relies on in its `tests/protection.yaml`. `foundation` and `account` must have
-one, with at least one `prevent_destroy` entry. Every key is optional:
+List what your item relies on in its `tests/protection.yaml`, under that name only: another
+`protection.*` file there or in the item's folder fails. `foundation`, `account` and `boundary` must
+have one, with `resources` and `prevent_destroy`. Every other key is optional, and none may be
+empty:
 
 ```yaml
+# Every `resource` in the item's own .tf files, no more and no fewer. Data sources do not count.
+resources: [azurerm_subscription.this, azurerm_role_assignment.this]
 # `prevent_destroy = true`, written so in the resource's lifecycle block.
 prevent_destroy: [azurerm_subscription.this]
 # `create_before_destroy = true` there.
@@ -157,13 +161,18 @@ these:
 | `boundary`, and solutions and blueprints for teams, once the cloud's chain runs | the same, the latter with their `tests/example.yaml` |
 | a module | none: `set` gives every required one |
 
-Only a variable's `validation`, a `precondition` or a `postcondition` counts as a refusal.
+Only a variable's `validation`, a `precondition` or a `postcondition` counts as a refusal. The item
+is planned with the other variables alone too, and an entry whose words that already gives fails.
 
 The rest is read from the `.tf` files as text, with no init and no network, since no Terraform
 command shows lifecycle settings without both. So:
 
 - `.tf.json` and override files fail, as does anything the reader cannot follow
-- what is inside a called module is not looked at
+- a called module is looked into only for `no_create_before_destroy`: every module call that
+  depends on the resource is read, with the modules it calls. None of them may set
+  create_before_destroy, and each source must be a local folder
+- `resources` does not list what a called module creates
+- `reads_only` counts what a module call is given as read by a resource that refers to the call
 - a dependency that runs through a module's arguments does not count for `depends_on`, since the
   output you use may not depend on them. Name it in the resource's `depends_on`
 - `reads_only` counts a whole resource, as in `for_each = a.b`, as reading all of it
