@@ -260,8 +260,20 @@ locals {
     },
   ]
 
-  own_conditions = [for rule in local.own_rules : { allOf = concat([{ field = "type", equals = rule.type }], rule.when) } if var.guardrails[rule.guardrail] == "denied"]
-  own_rule       = jsonencode({ if = { anyOf = local.own_conditions }, then = { effect = "deny" } })
+  # Code that runs as the deploy identity has the pipeline's rights without its checks, so nothing may
+  # have it attached. boundary builds these two names. The identity itself has none attached, and is let
+  # through whatever its fields hold. No guardrail's exception lifts this.
+  deploy_identity = "/resourceGroups/factory-${var.boundary.id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/factory-deploy"
+  always = { allOf = [
+    { field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" },
+    { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '${local.deploy_identity}')]" },
+  ] }
+
+  own_conditions = concat(
+    [for rule in local.own_rules : { allOf = concat([{ field = "type", equals = rule.type }], rule.when) } if var.guardrails[rule.guardrail] == "denied"],
+    [local.always],
+  )
+  own_rule = jsonencode({ if = { anyOf = local.own_conditions }, then = { effect = "deny" } })
 }
 
 module "definition_name" {
@@ -276,8 +288,6 @@ module "definition_name" {
 # which is not this one. So the definition sits in the boundary's place. It does nothing there: only
 # this subscription has an assignment.
 resource "azurerm_policy_definition" "own" {
-  count = length(local.own_conditions) > 0 ? 1 : 0
-
   name                = module.definition_name.value
   management_group_id = var.boundary.place_id
   display_name        = "Cloud factory guardrails of ${var.boundary.id}"
@@ -287,12 +297,10 @@ resource "azurerm_policy_definition" "own" {
 }
 
 resource "azurerm_subscription_policy_assignment" "own" {
-  count = length(local.own_conditions) > 0 ? 1 : 0
-
   name                 = "factory-own-rules"
-  display_name         = "Cloud factory, public_ip, public_storage and identity_keys: rules without a built-in policy"
+  display_name         = "Cloud factory, own rules: public_ip, public_storage, identity_keys and the deploy identity"
   subscription_id      = local.subscription
-  policy_definition_id = azurerm_policy_definition.own[0].id
+  policy_definition_id = azurerm_policy_definition.own.id
   enforce              = true
 
   depends_on = [time_sleep.placed]

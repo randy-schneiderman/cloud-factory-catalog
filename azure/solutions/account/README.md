@@ -58,7 +58,7 @@ what they rule out:
 ### Our own rules
 
 Where no built-in policy can hold a rule, the module makes one definition, `factory-<boundary.id>`,
-with these:
+with these. The last one is always there, and no exception lifts it:
 
 | Resource | Refused | Why not built-in |
 |---|---|---|
@@ -70,6 +70,15 @@ with these:
 | storage account | with a static website, when it is switched on through Azure Resource Manager | none |
 | storage account | with SFTP, or unless local users are turned off | none |
 | storage account | unless `allowBlobPublicAccess` is false | skips accounts named `cluster*` or `imageregistry*` in groups named `aro-*` |
+| any | with the deploy identity attached, see below | none |
+
+**The deploy identity.** `boundary` makes the identity `factory-deploy` in the group
+`factory-<boundary.id>`, and the team's pipeline runs as it. Code on a machine or app that has it attached
+would have the same rights without the pipeline's checks, so attaching it is refused. Making and changing
+the identity itself is not. The names must stay the same in both modules. Not covered:
+
+- a resource type that Azure Policy shows no attached identities for. App Service may be one
+- a federated credential added to the identity. The lock that `boundary` puts on the group is what stops it
 
 The provider can't make a definition in a subscription other than the one it is signed in to, so it
 sits in the boundary's management group. It does nothing there: only this subscription has an
@@ -254,6 +263,9 @@ them. From documentation, not from a real tenant:
 
 - that Azure accepts our own rules, and that they refuse what they should. Their fields are on a public
   list of Azure's aliases
+- that the rule for the deploy identity works, on which resource types, and with the identity's ID written
+  in other upper and lower case. Microsoft's own policy that attaches identities to virtual machines tests
+  the same field in the same way
 - that nothing else gets a public address: the list above is from documentation
 - that a request which leaves a setting out is refused like one with the wrong value
 - whether Container Apps can be made with `public_ip` = `denied`, and AKS with `userDefinedRouting`

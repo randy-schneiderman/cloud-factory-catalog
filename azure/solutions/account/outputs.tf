@@ -13,7 +13,7 @@ locals {
   guarded = terraform_data.applied.output == local.claimed && alltrue([for id in concat(
     [azurerm_management_group_subscription_association.this.id],
     values(azurerm_subscription_policy_assignment.guardrail)[*].id,
-    azurerm_subscription_policy_assignment.own[*].id,
+    [azurerm_subscription_policy_assignment.own.id],
     azurerm_monitor_diagnostic_setting.audit[*].id,
   ) : id != ""])
 }

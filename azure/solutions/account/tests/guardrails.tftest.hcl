@@ -100,22 +100,22 @@ run "policies" {
 run "own_rules" {
 
   assert {
-    condition     = azurerm_policy_definition.own[0].name == "factory-acme-orders-dev" && azurerm_policy_definition.own[0].management_group_id == "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"
+    condition     = azurerm_policy_definition.own.name == "factory-acme-orders-dev" && azurerm_policy_definition.own.management_group_id == "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"
     error_message = "the definition belongs to this boundary and sits in its place, above the subscription"
   }
 
   assert {
-    condition     = azurerm_policy_definition.own[0].policy_type == "Custom" && azurerm_policy_definition.own[0].mode == "All" && jsondecode(azurerm_policy_definition.own[0].policy_rule).then == { effect = "deny" }
+    condition     = azurerm_policy_definition.own.policy_type == "Custom" && azurerm_policy_definition.own.mode == "All" && jsondecode(azurerm_policy_definition.own.policy_rule).then == { effect = "deny" }
     error_message = "the rules deny"
   }
 
   assert {
-    condition     = length(azurerm_subscription_policy_assignment.own) == 1 && azurerm_subscription_policy_assignment.own[0].policy_definition_id == azurerm_policy_definition.own[0].id && azurerm_subscription_policy_assignment.own[0].subscription_id == "/subscriptions/33333333-3333-3333-3333-333333333333" && azurerm_subscription_policy_assignment.own[0].enforce && length(coalesce(azurerm_subscription_policy_assignment.own[0].not_scopes, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.own[0].resource_selectors, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.own[0].overrides, [])) == 0
+    condition     = azurerm_subscription_policy_assignment.own.policy_definition_id == azurerm_policy_definition.own.id && azurerm_subscription_policy_assignment.own.subscription_id == "/subscriptions/33333333-3333-3333-3333-333333333333" && azurerm_subscription_policy_assignment.own.enforce && length(coalesce(azurerm_subscription_policy_assignment.own.not_scopes, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.own.resource_selectors, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.own.overrides, [])) == 0
     error_message = "the definition is assigned to this whole subscription"
   }
 
   assert {
-    condition = [for rule in jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf : rule.allOf[0].equals] == [
+    condition = [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 1) : rule.allOf[0].equals] == [
       "Microsoft.ContainerService/managedClusters",
       "Microsoft.DBforPostgreSQL/flexibleServers",
       "Microsoft.CognitiveServices/accounts",
@@ -131,53 +131,62 @@ run "own_rules" {
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[0]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.ContainerService/managedClusters" }], [{ field = "Microsoft.ContainerService/managedClusters/apiServerAccessProfile.enablePrivateCluster", notEquals = true }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[0]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.ContainerService/managedClusters" }], [{ field = "Microsoft.ContainerService/managedClusters/apiServerAccessProfile.enablePrivateCluster", notEquals = true }]) })
     error_message = "rule 0, for Microsoft.ContainerService/managedClusters, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[1]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.DBforPostgreSQL/flexibleServers" }], [{ field = "Microsoft.DBforPostgreSQL/flexibleServers/network.publicNetworkAccess", notEquals = "Disabled" }, { anyOf = [{ field = "Microsoft.DBforPostgreSQL/flexibleServers/network.delegatedSubnetResourceId", exists = false }, { field = "Microsoft.DBforPostgreSQL/flexibleServers/network.delegatedSubnetResourceId", equals = "" }] }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[1]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.DBforPostgreSQL/flexibleServers" }], [{ field = "Microsoft.DBforPostgreSQL/flexibleServers/network.publicNetworkAccess", notEquals = "Disabled" }, { anyOf = [{ field = "Microsoft.DBforPostgreSQL/flexibleServers/network.delegatedSubnetResourceId", exists = false }, { field = "Microsoft.DBforPostgreSQL/flexibleServers/network.delegatedSubnetResourceId", equals = "" }] }]) })
     error_message = "rule 1, for Microsoft.DBforPostgreSQL/flexibleServers, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[2]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.CognitiveServices/accounts" }], [{ field = "Microsoft.CognitiveServices/accounts/publicNetworkAccess", notEquals = "Disabled" }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[2]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.CognitiveServices/accounts" }], [{ field = "Microsoft.CognitiveServices/accounts/publicNetworkAccess", notEquals = "Disabled" }]) })
     error_message = "rule 2, for Microsoft.CognitiveServices/accounts, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[3]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachines" }], [{ count = { field = "Microsoft.Compute/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[3]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachines" }], [{ count = { field = "Microsoft.Compute/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }]) })
     error_message = "rule 3, for Microsoft.Compute/virtualMachines, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[4]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachineScaleSets" }], [{ count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachineProfile.networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachineProfile.networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[4]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachineScaleSets" }], [{ count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachineProfile.networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachineProfile.networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }]) })
     error_message = "rule 4, for Microsoft.Compute/virtualMachineScaleSets, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[5]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines" }], [{ anyOf = [{ count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfileConfiguration.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfileConfiguration.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }, { count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }] }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[5]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines" }], [{ anyOf = [{ count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfileConfiguration.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfileConfiguration.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }, { count = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]", where = { field = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*].publicIPAddressConfiguration", exists = true } }, greater = 0 }] }]) })
     error_message = "rule 5, for Microsoft.Compute/virtualMachineScaleSets/virtualMachines, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[6]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.KeyVault/vaults" }], [{ anyOf = [{ field = "Microsoft.KeyVault/vaults/publicNetworkAccess", notEquals = "Disabled" }, { value = "[requestContext().apiVersion]", less = "2021-06-01-preview" }] }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[6]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.KeyVault/vaults" }], [{ anyOf = [{ field = "Microsoft.KeyVault/vaults/publicNetworkAccess", notEquals = "Disabled" }, { value = "[requestContext().apiVersion]", less = "2021-06-01-preview" }] }]) })
     error_message = "rule 6, for Microsoft.KeyVault/vaults, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[7]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts" }], [{ not = { field = "Microsoft.Storage/storageAccounts/allowBlobPublicAccess", equals = "false" } }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[7]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts" }], [{ not = { field = "Microsoft.Storage/storageAccounts/allowBlobPublicAccess", equals = "false" } }]) })
     error_message = "rule 7, for Microsoft.Storage/storageAccounts, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[8]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts/blobServices" }], [{ field = "Microsoft.Storage/storageAccounts/blobServices/staticWebsite.enabled", equals = true }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[8]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts/blobServices" }], [{ field = "Microsoft.Storage/storageAccounts/blobServices/staticWebsite.enabled", equals = true }]) })
     error_message = "rule 8, for Microsoft.Storage/storageAccounts/blobServices, must be exactly this"
   }
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf[9]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts" }], [{ anyOf = [{ field = "Microsoft.Storage/storageAccounts/isLocalUserEnabled", notEquals = false }, { field = "Microsoft.Storage/storageAccounts/isSftpEnabled", equals = true }] }]) })
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf[9]) == jsonencode({ allOf = concat([{ field = "type", equals = "Microsoft.Storage/storageAccounts" }], [{ anyOf = [{ field = "Microsoft.Storage/storageAccounts/isLocalUserEnabled", notEquals = false }, { field = "Microsoft.Storage/storageAccounts/isSftpEnabled", equals = true }] }]) })
     error_message = "rule 9, for Microsoft.Storage/storageAccounts, must be exactly this"
+  }
+}
+
+# boundary builds these two names. Every other run with an exception keeps this rule too.
+run "deploy_identity" {
+
+  assert {
+    condition     = jsonencode(reverse(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf)[0]) == jsonencode({ allOf = [{ field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" }, { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '/resourceGroups/factory-acme-orders-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/factory-deploy')]" }] })
+    error_message = "nothing may run as the identity that boundary makes, and the identity itself is let through"
   }
 }
 
@@ -227,7 +236,7 @@ run "exception_public_ip" {
   }
 
   assert {
-    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 7 && [for rule in jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf : rule.allOf[0].equals] == ["Microsoft.Storage/storageAccounts", "Microsoft.Storage/storageAccounts/blobServices", "Microsoft.Storage/storageAccounts"] && output.enforced_by.identity_keys == "cloud"
+    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 7 && [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 1) : rule.allOf[0].equals] == ["Microsoft.Storage/storageAccounts", "Microsoft.Storage/storageAccounts/blobServices", "Microsoft.Storage/storageAccounts"] && output.enforced_by.identity_keys == "cloud"
     error_message = "and leaves the others"
   }
 }
@@ -252,7 +261,7 @@ run "exception_public_storage" {
   }
 
   assert {
-    condition     = length(jsondecode(azurerm_policy_definition.own[0].policy_rule).if.anyOf) == 8 && !strcontains(azurerm_policy_definition.own[0].policy_rule, "allowBlobPublicAccess") && !strcontains(azurerm_policy_definition.own[0].policy_rule, "staticWebsite") && output.enforced_by.public_ip == "cloud"
+    condition     = length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 9 && !strcontains(azurerm_policy_definition.own.policy_rule, "allowBlobPublicAccess") && !strcontains(azurerm_policy_definition.own.policy_rule, "staticWebsite") && output.enforced_by.public_ip == "cloud"
     error_message = "and leaves public_ip"
   }
 }
@@ -272,7 +281,7 @@ run "exception_identity_keys" {
   }
 
   assert {
-    condition     = !contains(keys(azurerm_subscription_policy_assignment.guardrail), "storage-keys") && contains(keys(azurerm_subscription_policy_assignment.guardrail), "public-storage") && output.enforced_by.identity_keys == "pipeline" && !strcontains(azurerm_policy_definition.own[0].policy_rule, "isLocalUserEnabled") && !strcontains(azurerm_policy_definition.own[0].policy_rule, "isSftpEnabled")
+    condition     = !contains(keys(azurerm_subscription_policy_assignment.guardrail), "storage-keys") && contains(keys(azurerm_subscription_policy_assignment.guardrail), "public-storage") && output.enforced_by.identity_keys == "pipeline" && !strcontains(azurerm_policy_definition.own.policy_rule, "isLocalUserEnabled") && !strcontains(azurerm_policy_definition.own.policy_rule, "isSftpEnabled")
     error_message = "an exception lifts the shared key policy, the rule for local users and its claim"
   }
 }
@@ -293,8 +302,8 @@ run "nothing_restricted" {
   }
 
   assert {
-    condition     = toset(keys(azurerm_subscription_policy_assignment.guardrail)) == toset(["regions", "resource-group-regions", "cosmos-regions"]) && length(azurerm_policy_definition.own) == 0 && length(azurerm_subscription_policy_assignment.own) == 0
-    error_message = "only the regions are always restricted"
+    condition     = toset(keys(azurerm_subscription_policy_assignment.guardrail)) == toset(["regions", "resource-group-regions", "cosmos-regions"]) && length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 1 && strcontains(azurerm_policy_definition.own.policy_rule, "factory-deploy")
+    error_message = "only the regions and the deploy identity are always restricted"
   }
 
   assert {
@@ -320,7 +329,7 @@ run "long_id" {
   }
 
   assert {
-    condition     = length(azurerm_policy_definition.own[0].name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
+    condition     = length(azurerm_policy_definition.own.name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
     error_message = "the longest boundary ID the factory allows must work"
   }
 }

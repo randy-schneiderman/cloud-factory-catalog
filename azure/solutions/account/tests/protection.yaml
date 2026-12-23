@@ -1,0 +1,56 @@
+# Every resource and module call: one more grant, trust or key would widen what a
+# team can do.
+resources:
+  - azurerm_role_assignment.access
+  - azurerm_monitor_diagnostic_setting.audit
+  - azurerm_subscription_policy_assignment.guardrail
+  - azurerm_policy_definition.own
+  - azurerm_subscription_policy_assignment.own
+  - azurerm_subscription.this
+  - azurerm_management_group_subscription_association.this
+  - time_sleep.placed
+  - terraform_data.applied
+  - module.definition_name
+# Neither the subscription nor its place in the hierarchy is destroyed by a plan.
+prevent_destroy:
+  - azurerm_subscription.this
+  - azurerm_management_group_subscription_association.this
+depends_on:
+  # Everything on the subscription waits until it is in its place.
+  time_sleep.placed: [azurerm_management_group_subscription_association.this]
+  azurerm_role_assignment.access: [time_sleep.placed]
+  azurerm_monitor_diagnostic_setting.audit: [time_sleep.placed]
+  azurerm_subscription_policy_assignment.guardrail: [time_sleep.placed]
+  azurerm_subscription_policy_assignment.own: [time_sleep.placed]
+  # cloud_id and enforced_by move on only after all of these.
+  terraform_data.applied:
+    - azurerm_management_group_subscription_association.this
+    - azurerm_subscription_policy_assignment.guardrail
+    - azurerm_policy_definition.own
+    - azurerm_subscription_policy_assignment.own
+    - azurerm_monitor_diagnostic_setting.audit
+reads_only:
+  azurerm_subscription_policy_assignment.own: {azurerm_policy_definition.own: [id]}
+refusals:
+  - set: {boundary: {"id": "Acme", "app": "orders", "env": "dev", "region": "eastus", "place": "workloads/nonprod", "place_id": "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"}}
+    says: ["boundary.id", "subscription's name"]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "eastus", "place": "workloads/nonprod", "place_id": "acme"}}
+    says: ["boundary.place_id", "management group"]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "eastus", "place": "workloads/nonprod", "place_id": "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod", "existing_id": "/subscriptions/x"}}
+    says: ["existing_id", "subscription ID"]
+  - set: {access: [{"group_id": "11111111-1111-1111-1111-111111111111", "role": "owner"}]}
+    says: ["reader, auditor or billing_reader"]
+  - set: {access: [{"group_id": "team", "role": "reader"}]}
+    says: ["object ID of an Entra group"]
+  - set: {org: {"root_id": "r", "billing_id": "none"}}
+    says: ["not a billing scope"]
+  - set: {guardrails: {"allowed_regions": ["global"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: ["global is not a region"]
+  - set: {guardrails: {"allowed_regions": ["eastus"], "public_ip": "Denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: ["public_ip", "denied or allowed"]
+  - set: {guardrails: {"allowed_regions": ["eastus"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app", "App"]}}
+    says: ["names a tag twice"]
+  - set: {log_destination: null}
+    says: ["log_destination must be set"]
+  - set: {log_destination: "acme"}
+    says: ["must be a storage account"]

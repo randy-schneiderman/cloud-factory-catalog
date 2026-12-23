@@ -126,7 +126,7 @@ run "supplied" {
   }
 
   assert {
-    condition     = alltrue([for assignment in concat(values(azurerm_subscription_policy_assignment.guardrail), azurerm_subscription_policy_assignment.own) : assignment.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
+    condition     = alltrue([for assignment in concat(values(azurerm_subscription_policy_assignment.guardrail), [azurerm_subscription_policy_assignment.own]) : assignment.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
     error_message = "the supplied one gets every guardrail"
   }
 
@@ -153,7 +153,7 @@ run "supplied_upper_case" {
   }
 
   assert {
-    condition     = output.cloud_id == "99999999-0000-0000-0000-00000000000A" && azurerm_management_group_subscription_association.this.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a" && alltrue([for assignment in concat(values(azurerm_subscription_policy_assignment.guardrail), azurerm_subscription_policy_assignment.own) : assignment.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
+    condition     = output.cloud_id == "99999999-0000-0000-0000-00000000000A" && azurerm_management_group_subscription_association.this.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a" && alltrue([for assignment in concat(values(azurerm_subscription_policy_assignment.guardrail), [azurerm_subscription_policy_assignment.own]) : assignment.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
     error_message = "Azure returns IDs in lower case, and another case would show as a change"
   }
 }

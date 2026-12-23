@@ -46,7 +46,7 @@ run "complete" {
   }
 
   assert {
-    condition     = terraform_data.applied.input == sha256(jsonencode({ policies = local.policies, own_rule = azurerm_policy_definition.own[0].policy_rule, log_destination = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id }))
+    condition     = terraform_data.applied.input == sha256(jsonencode({ policies = local.policies, own_rule = azurerm_policy_definition.own.policy_rule, log_destination = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id }))
     error_message = "the hash must cover every policy, our own rules and the destination of the logs"
   }
 }
