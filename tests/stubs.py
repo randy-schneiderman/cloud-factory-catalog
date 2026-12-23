@@ -254,13 +254,14 @@ def write_catalog(catalog: Path, clouds=("azure", "aws", "gcp")) -> Path:
     return catalog
 
 
-def write_account(catalog: Path, cloud: str, admin_role: str | None) -> None:
+def write_account(catalog: Path, cloud: str, admin_role: str | None,
+                  enforced_by: str = _ALL_BY_CLOUD) -> None:
     """Write the stub `account`, in place of one that is there."""
     path = f"{cloud}/solutions/account"
     shutil.rmtree(catalog / path, ignore_errors=True)
     write_item(catalog, path, _ACCOUNT,
                {"cloud_id": _ACCOUNTS[cloud]["cloud_id"], "admin_role": admin_role,
-                "enforced_by": _ALL_BY_CLOUD}, resource=_ACCOUNTS[cloud]["resource"])
+                "enforced_by": enforced_by}, resource=_ACCOUNTS[cloud]["resource"])
 
 
 def write_api(catalog: Path, cloud: str, resource_name: str = "${var.name}",
@@ -277,3 +278,37 @@ def write_api(catalog: Path, cloud: str, resource_name: str = "${var.name}",
         locals={"name": f'${{replace(var.context.naming.pattern, "{{resource}}", '
                         f'"{resource_name}")}}'},
         resource={**_APPS[cloud], **(more or {})})
+
+
+# One resource that a place in the hierarchy must not lose, and one refusal. Only Terraform's own
+# `terraform_data`, so that a plan needs no provider.
+PROTECTED = """\
+variable "policies" {
+  type = list(object({ name = string, place = string, document = string }))
+
+  validation {
+    condition     = alltrue([for policy in var.policies : policy.place != "nowhere"])
+    error_message = "A place must be in hierarchy, such as workloads/prod."
+  }
+}
+
+resource "terraform_data" "this" {
+  input = var.policies
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+"""
+
+
+def write_protected(catalog: Path, path: str, main_tf: str = PROTECTED,
+                    protection: str | None = None) -> Path:
+    """An item written in HCL, as real items are, with `tests/protection.yaml` if given. It is all
+    that test_protection.py reads, so there is no `item.yaml`."""
+    here = catalog / path
+    (here / "tests").mkdir(parents=True, exist_ok=True)
+    (here / "main.tf").write_text(main_tf)
+    if protection is not None:
+        (here / "tests" / "protection.yaml").write_text(protection)
+    return here

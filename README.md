@@ -42,7 +42,8 @@ an empty home folder, so it cannot read a stored login.
 
 ```sh
 # every day: one cloud, or one item with -k <name>
-python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py -k aws
+python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py \
+  tests/test_protection.py tests/test_wiring.py -k aws
 
 # before a merge: everything
 python3 -m pytest -q
@@ -59,6 +60,7 @@ git ignores. `terraform init` runs one at a time, also when two test runs share 
 | `test_wiring.py` | what each item [hands to its modules](#what-an-item-hands-to-its-modules), read from the run `test_items.py` makes |
 | `test_chain.py` | foundation, account, boundary, handoff and app in order, each fed by the one before |
 | `test_shared.py` | each solution and blueprint against [`shared_settings.yaml`](#settings-every-cloud-shares) |
+| `test_protection.py` | each item's [`tests/protection.yaml`](#protections-that-terraforms-tests-cannot-see) |
 | `test_harness.py` | the harness itself, on `sample_item/` and on small stand-in items from `stubs.py`. The stand-ins of a cloud are skipped once it has its own `boundary` |
 
 ## Add an item
@@ -88,7 +90,8 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
    ```
 
    Without the second one, a `time_sleep` really waits.
-3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py -k <name>`.
+3. Run `python3 -m pytest -q tests/test_items.py tests/test_chain.py tests/test_shared.py
+   tests/test_protection.py tests/test_wiring.py -k <name>`.
 
 Repeat every rule of a setting in `item.yaml` as a `validation` of the variable. A value that
 comes from another item's output is unknown when the factory checks the spec. Every integer setting
@@ -118,6 +121,70 @@ your own, since a `validation` that is too strict only shows with a value that s
 ```yaml
 kubernetes_version: ["1.31", "2.0"]
 ```
+
+### Protections that Terraform's tests cannot see
+
+A `*.tftest.hcl` cannot see lifecycle settings, the order of resources or the words of a refusal.
+List what your item relies on in its `tests/protection.yaml`, under that name only: another
+`protection.*` file there or in the item's folder fails, so give any other file another name.
+`foundation`, `account` and `boundary` must have one, with `resources` and `prevent_destroy`. Every
+other key is optional, and none may be empty:
+
+```yaml
+# Every `resource` and module call in the item's own .tf files, no more and no fewer. Data sources
+# do not count.
+resources: [azurerm_subscription.this, azurerm_role_assignment.this, module.definition_name]
+# `prevent_destroy = true`, written so in the resource's lifecycle block.
+prevent_destroy: [azurerm_subscription.this]
+# `create_before_destroy = true` there.
+create_before_destroy: [aws_organizations_policy_attachment.this]
+# Neither it nor anything that depends on it sets create_before_destroy.
+no_create_before_destroy: [google_storage_bucket_iam_member.audit_writer]
+# Exactly what the item's resources ignore. In an item with this file, any ignore_changes not
+# declared here fails, so leaving the key out says nothing is ignored. `ignore_changes = all` is
+# declared as [all].
+ignore_changes: {azurerm_private_endpoint.unregistered: [private_dns_zone_group]}
+# Directly or indirectly, by depends_on or by a reference.
+depends_on: {google_project_service.this: [google_org_policy_policy.guardrail]}
+# The first reads no other attribute of the second, also not through a local.
+reads_only: {azurerm_management_group_policy_assignment.this: {azurerm_policy_definition.this: [id]}}
+# Variables that are refused. All the words are in one message.
+refusals:
+  - set: {policies: [{name: lost, place: nowhere, document: "{}"}]}
+    says: ["nowhere", "not in hierarchy"]
+```
+
+An address is a resource, as `type.name`, without `[0]` or `["key"]`. `depends_on` and `reads_only`
+also take `data.type.name` and `module.name`.
+
+A refusal is planned in Terraform with the simulated provider. `set` replaces whole variables, over
+these:
+
+| Item | The other variables |
+|---|---|
+| `foundation`, `account` | what the factory's root gives them for the test company |
+| `boundary`, and solutions and blueprints for teams, once the cloud's chain runs | the same, the latter with their `tests/example.yaml` |
+| a module | none: `set` gives every required one |
+
+Only a variable's `validation`, a `precondition` or a `postcondition` counts as a refusal. The item
+is planned with the other variables alone too, and an entry whose words that already gives fails.
+
+The rest is read from the `.tf` files as text, with no init and no network, since no Terraform
+command shows lifecycle settings without both. So:
+
+- `.tf.json` and override files fail, as does anything the reader cannot follow
+- a called module is looked into only for `no_create_before_destroy`: every module call that
+  depends on the resource is read, with the modules it calls. None of them may set
+  create_before_destroy, and each source must be a local folder
+- `resources` lists a module call, not what the module creates, and `ignore_changes` does not look
+  into it
+- `reads_only` counts what a module call is given as read by a resource that refers to the call
+- a dependency that runs through a module's arguments does not count for `depends_on`, since the
+  output you use may not depend on them. Name it in the resource's `depends_on`
+- `reads_only` counts a whole resource, as in `for_each = a.b`, as reading all of it
+- apart from `resources` and `ignore_changes`, what is not listed is not checked
+
+That a lifecycle setting is there says nothing about what a cloud does with it.
 
 ### Add a cloud's shared parts
 
