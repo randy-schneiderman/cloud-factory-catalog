@@ -132,15 +132,21 @@ resource "google_compute_instance" "this" {
     enable_integrity_monitoring = true
   }
 
-  metadata = {
+  # cloud-init on Google's Ubuntu images runs user-data when the VM is first made.
+  metadata = merge({
     enable-oslogin         = "TRUE"
     block-project-ssh-keys = "TRUE"
-  }
+  }, var.cloud_init == null ? {} : { "user-data" = var.cloud_init })
 
   # The scope allows every API, so that the account's roles alone decide.
   service_account {
     email  = module.identity.email
     scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+
+  lifecycle {
+    # cloud-init would not run a new text on this VM, so a change to it does nothing here either.
+    ignore_changes = [metadata["user-data"]]
   }
 
   # The attachment: a removal that stops here, at deletion protection, keeps the snapshots going.
@@ -153,6 +159,9 @@ resource "google_backup_dr_backup_vault" "this" {
   project         = local.project
   location        = local.region
   backup_vault_id = module.resource_name.value
+  # The provider's defaults, spelled out so that a test holds them.
+  access_restriction = "WITHIN_ORGANIZATION"
+  deletion_policy    = "DELETE"
   # Not locked: with no effective_time, the period can still be changed.
   backup_minimum_enforced_retention_duration = "${local.enforced_days * 86400}s"
 
@@ -182,7 +191,8 @@ resource "google_backup_dr_backup_plan" "this" {
   }
 }
 
-# The vault and the VM are in one project, so the vault's service agent needs no role for this.
+# The vault and the VM are in one project, so the vault's service agent needs no role to take backups.
+# Restoring takes grants that are made by hand: see the README.
 resource "google_backup_dr_backup_plan_association" "this" {
   project                    = local.project
   location                   = local.region
@@ -190,4 +200,8 @@ resource "google_backup_dr_backup_plan_association" "this" {
   backup_plan                = google_backup_dr_backup_plan.this.id
   resource                   = google_compute_instance.this.id
   resource_type              = "compute.googleapis.com/Instance"
+
+  # Terraform removes this before anything it depends on, so without this a removal by mistake would
+  # stop the backups and only then be refused at the VM. Refused here, nothing at all is changed.
+  deletion_policy = "PREVENT"
 }

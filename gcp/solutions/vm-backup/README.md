@@ -10,6 +10,7 @@ quick restore and daily backups in a Backup and DR vault.
 | `disk_gb` | size of the disk, 20 to 1024. It can grow, never shrink | 50 |
 | `backup_days` | how long each daily backup is kept, 7 to 365 | 30 |
 | `snapshot_days` | how long each daily disk snapshot is kept, 1 to 5 | 2 |
+| `cloud_init` | a script or cloud-config that sets the machine up when it is first made | none |
 | `subnet` | gcp only: name of the subnet to use | the first in the boundary's region |
 
 | Output | Meaning |
@@ -33,15 +34,58 @@ quick restore and daily backups in a Backup and DR vault.
 
 ## Before you use it
 
-- **Nobody can sign in yet.** The factory gives people read access only, and the deploy identity
-  cannot grant sign-in. The platform team grants, to those who need it, `roles/compute.osLogin` or
-  `roles/compute.osAdminLogin`, `roles/iam.serviceAccountUser` on the VM's service account and,
-  to come through Identity-Aware Proxy, `roles/iap.tunnelResourceAccessor`.
-- The network team must allow SSH in the host project, for example from Identity-Aware Proxy's range
-  `35.235.240.0/20`. This item makes no firewall rule.
-- With no external address the VM reaches the internet, for example for system updates, only if the
-  network has a Cloud NAT or another way out.
-- No logging or monitoring agent is installed. Install the Ops Agent to use the two roles.
+Right after the first apply, once per use of this item (each has its own vault).
+
+**1. Let the vault restore.** It takes backups without any grant, but restoring needs two, for the
+vault's own service agent. Read its address:
+
+```sh
+gcloud backup-dr backup-vaults describe VAULT --location=REGION --project=PROJECT \
+  --format='value(serviceAccount)'
+```
+
+The platform team grants it, on the project:
+
+```sh
+gcloud projects add-iam-policy-binding PROJECT \
+  --member=serviceAccount:AGENT --role=roles/backupdr.computeEngineOperator
+```
+
+The network team grants it, on the subnet in the host project:
+
+```sh
+gcloud compute networks subnets add-iam-policy-binding SUBNET --region=REGION --project=HOST_PROJECT \
+  --member=serviceAccount:AGENT --role=roles/compute.networkUser
+```
+
+Then, after the first backup, [try one restore](#from-a-backup). The factory makes neither grant.
+`VAULT` and `VM` have the same name, from your naming pattern.
+
+**2. Let people in, if they need to.** Nobody in the team can sign in: the factory gives people read
+access only, and the deploy identity cannot grant sign-in. The platform team grants, on **this VM**
+and its service account, not on the project: `roles/compute.osLogin` or `roles/compute.osAdminLogin`
+on the VM, `roles/iam.serviceAccountUser` on the VM's service account and, to come through
+Identity-Aware Proxy, `roles/iap.tunnelResourceAccessor` for this VM. The network team must also
+allow SSH in the host project, for example from Identity-Aware Proxy's range `35.235.240.0/20`.
+This item makes no firewall rule.
+
+## Setting the machine up
+
+`cloud_init` is a script, starting with `#!`, or a cloud-config, starting with the line
+`#cloud-config`, of at most 12000 characters. It is the VM's `user-data`, which cloud-init on
+Google's Ubuntu images runs **once, when the VM is first made**. Changing or removing it later does
+nothing, and neither does adding it to a VM made without it. A new script needs a new use.
+
+- **No secrets in it.** Whoever can see the VM can read it, the team's readers included.
+- What it can download is for the company's network to decide. With no external address the VM
+  reaches the internet, and the system's package mirrors, only through a Cloud NAT, a mirror or
+  another way out that the network has.
+- Read its log on the VM, in `/var/log/cloud-init-output.log`, or in the serial port's output:
+  `gcloud compute instances get-serial-port-output VM --zone=ZONE --project=PROJECT`.
+
+Without it nothing is installed: no logging or monitoring agent either. Install the Ops Agent to use
+the VM's two roles. Metadata set on the VM by hand is removed by the next pipeline run, except
+`user-data`.
 
 ## Snapshots and backups
 
@@ -81,9 +125,8 @@ In the console, open Backup and DR, then the vault's backups, choose the backup 
 restore it as a **new** VM, with another name, in the same project and region. Copy the data back,
 then delete that VM. It is not managed by the factory, so nothing protects or backs it up.
 
-Whoever restores needs `roles/backupdr.restoreUser` and the right to create VMs. To put the restored
-VM on the company network, the network team must first grant the vault's service agent
-`roles/compute.networkUser` on the subnet in the host project. The vault shows that agent's email.
+Whoever restores needs `roles/backupdr.restoreUser` and the right to create VMs, and the vault's
+agent needs [both grants](#before-you-use-it).
 
 ## What the vault holds back
 
@@ -104,42 +147,68 @@ so someone with the rights can change the period; backups already taken keep the
 | `disk_gb` | a larger disk grows while the VM runs; the system takes up the space at its next start. A smaller one is refused at plan time |
 | `backup_days` | changes the daily rule, for backups taken from then on |
 | `snapshot_days` | changes the schedule. Nothing restarts |
+| `cloud_init` | nothing: it runs only when the VM is first made |
 
 A change that would replace the disk is refused at plan time and changes nothing.
 
 ## Removing it
 
-Taking the item out of the app spec does not finish. Ask the platform team first.
+Ask the platform team first.
 
-The pipeline removes the link to the backup plan, so **daily backups stop**, and then stops at the
-VM's deletion protection, and at the vault while it holds backups. The VM, its disk, the snapshot
-schedule and the backups stay. If that was a mistake, put the item back and apply.
+Taking the item out of the app spec and running the pipeline **changes nothing**: the run is refused
+at the link from the backup plan to the VM (`cannot destroy BackupDRBackupPlanAssociation`), and
+daily backups go on. If that was a mistake, put the
+item back.
 
-To remove it on purpose:
+To remove it on purpose, with the item taken out of the app spec:
 
-1. Turn the VM's deletion protection off:
-   `gcloud compute instances update VM --no-deletion-protection --zone=ZONE --project=PROJECT`.
-2. Take the item out and run the pipeline. The VM, then the disk, go. The snapshots expire after
-   `snapshot_days`.
-3. The vault goes only when it is empty. Wait until the last backup expires, `backup_days` after it
-   was taken, or delete the backups by hand once each is 7 days old. Then run the pipeline again.
+1. The platform team deletes the link, which **stops the daily backups**, and turns off the VM's
+   deletion protection. The link has the VM's name.
 
-While a vault holds backups under enforced retention, Google also puts a lien on the project, so
-the project cannot be deleted.
+   ```sh
+   gcloud backup-dr backup-plan-associations delete VM --location=REGION --workload-project=PROJECT
+   gcloud compute instances update VM --no-deletion-protection --zone=ZONE --project=PROJECT
+   ```
+
+2. Run the pipeline. Everything goes but the vault: the VM, its disk, the plan, the schedule and the
+   service account. The run ends in an error at the vault, and **every pipeline run of this app
+   fails until the vault is gone**, which can be `backup_days` from now.
+3. Wait until the last backup expires, `backup_days` after it was taken, or delete the backups by
+   hand once each is 7 days old.
+4. An empty vault is still refused, because it keeps a record of the VM it backed up (its data
+   source). The platform team deletes it:
+
+   ```sh
+   gcloud backup-dr backup-vaults delete VAULT --location=REGION --project=PROJECT \
+     --ignore-inactive-datasources
+   ```
+
+5. Run the pipeline again. It succeeds.
+
+The snapshots expire after `snapshot_days`, though the last one may stay: delete it by hand. While a
+vault holds backups under enforced retention, Google also puts a lien on the project, so the project
+cannot be deleted.
 
 ## Not proven live
 
 The tests use a simulated provider. The real provider was also run against a local stand-in for
-Google's APIs, with no call to Google: the apply, what a changed setting updates or replaces, both
-ways of removing the item, and that a run detaches a disk attached by hand. What Google itself does
-is known from its documentation or from memory only:
+Google's APIs, with no call to Google: the apply, what a changed setting updates or replaces, the
+order of removing the item, and that a run detaches a disk attached by hand. The `gcloud` commands to
+delete the link and the vault were run against the stand-in too. What Google itself does is known
+from its documentation or from memory only:
 
-- That the vault's service agent needs no role to back up a VM in its own project, and that the
-  deploy identity's roles are enough to make the vault, the plan, the link and the schedule.
+- That the vault's service agent needs no role to **take** backups of a VM in its own project, that
+  the two grants above are enough to restore, and that the deploy identity's roles are enough to make the vault, the plan, the link and the schedule.
 - That the link may fail right after a new vault, before its service agent is ready. If it does,
   run the pipeline again.
 - That every region has a zone `b` with these machine types, and the image family's name.
 - That Google takes this backup window, and a `backup_days` equal to the vault's 7 days.
-- The vault's refusal to be deleted while it holds backups, the project lien, and that Google
-  changes a running VM's subnet as the provider asks.
-- The restore steps, none of which has been run.
+- That Google takes a retention of up to 365 days with this vault and plan.
+- The vault's refusal to be deleted while it holds backups or a data source, and that
+  `--ignore-inactive-datasources` then deletes an empty one.
+- The project lien, and that Google changes a running VM's subnet as the provider asks.
+- That cloud-init on the image runs `user-data` once, and whether a VM made anew from the same disk
+  runs it again.
+- That a VM deleted by hand, which the next run makes again from the same disk, stays linked to the
+  backup plan. Check it in the console.
+- The grants and restore steps, none of which has been run.

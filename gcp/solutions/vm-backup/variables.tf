@@ -64,6 +64,22 @@ variable "snapshot_days" {
   }
 }
 
+variable "cloud_init" {
+  description = "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.cloud_init == null || can(regex("^(#!|#cloud-config\n)", var.cloud_init))
+    error_message = "cloud_init must start with #! for a script, or be a cloud-config whose first line is #cloud-config."
+  }
+
+  validation {
+    condition     = var.cloud_init == null ? true : length(var.cloud_init) <= 12000
+    error_message = "cloud_init must be at most 12000 characters long."
+  }
+}
+
 variable "subnet" {
   description = "Name of the subnet to use. Null: the network's first one in the boundary's region."
   type        = string

@@ -83,6 +83,21 @@ run "private_and_hardened" {
   }
 
   assert {
+    condition     = google_compute_instance.this.allow_stopping_for_update
+    error_message = "a change of size or subnet stops the VM instead of failing"
+  }
+
+  assert {
+    condition     = google_compute_instance.this.metadata_startup_script == null && length(google_compute_instance.this.scheduling) == 0
+    error_message = "no startup script of our own, and the VM is not preemptible"
+  }
+
+  assert {
+    condition     = alltrue([for api in google_project_service.this : api.disable_on_destroy == false])
+    error_message = "removing the item must not switch off an API that others use"
+  }
+
+  assert {
     condition     = google_compute_disk.boot.image == "ubuntu-os-cloud/ubuntu-2404-lts-amd64" && google_compute_instance.this.boot_disk[0].source == "https://www.googleapis.com/compute/v1/projects/acme-orders-dev/zones/us-east1-b/disks/the-boot-disk"
     error_message = "the VM boots its own disk, made from the Ubuntu LTS image family"
   }
@@ -164,6 +179,21 @@ run "backups" {
   }
 
   assert {
+    condition     = google_backup_dr_backup_vault.this.access_restriction == "WITHIN_ORGANIZATION" && google_backup_dr_backup_vault.this.deletion_policy == "DELETE"
+    error_message = "only the organization reaches the vault, and a removal does not merely forget it"
+  }
+
+  assert {
+    condition     = google_backup_dr_backup_plan_association.this.deletion_policy == "PREVENT"
+    error_message = "a removal by mistake must be refused before the backups stop"
+  }
+
+  assert {
+    condition     = google_backup_dr_backup_plan.this.backup_rules[0].standard_schedule[0].backup_window[0].start_hour_of_day == 0 && google_backup_dr_backup_plan.this.backup_rules[0].standard_schedule[0].backup_window[0].end_hour_of_day == 6 && google_backup_dr_backup_plan.this.backup_rules[0].standard_schedule[0].time_zone == "UTC"
+    error_message = "the backup window is six hours from midnight UTC"
+  }
+
+  assert {
     condition     = google_backup_dr_backup_plan.this.backup_vault == "projects/acme-orders-dev/locations/us-east1/backupVaults/the-vault" && google_backup_dr_backup_plan.this.resource_type == "compute.googleapis.com/Instance"
     error_message = "the plan backs up VMs into this item's vault"
   }
@@ -236,6 +266,47 @@ run "settings_arrive" {
     condition     = google_compute_instance.this.network_interface[0].subnetwork == "projects/acme-network/regions/us-east1/subnetworks/data"
     error_message = "the VM must be in the named subnet"
   }
+}
+
+run "set_up_once" {
+  command = plan
+
+  variables {
+    cloud_init = "#cloud-config\npackages: [nginx]\n"
+  }
+
+  assert {
+    condition     = google_compute_instance.this.metadata == tomap({ enable-oslogin = "TRUE", block-project-ssh-keys = "TRUE", user-data = "#cloud-config\npackages: [nginx]\n" })
+    error_message = "cloud_init must arrive as user-data, beside the sign-in settings"
+  }
+
+  assert {
+    condition     = google_compute_instance.this.metadata_startup_script == null
+    error_message = "a startup script would run at every start, not once"
+  }
+}
+
+run "takes_a_script" {
+  command = plan
+
+  variables {
+    cloud_init = "#!/bin/sh\ntrue\n"
+  }
+
+  assert {
+    condition     = google_compute_instance.this.metadata["user-data"] == "#!/bin/sh\ntrue\n"
+    error_message = "a script must arrive as it is"
+  }
+}
+
+run "refuses_other_text" {
+  command = plan
+
+  variables {
+    cloud_init = "apt-get install nginx"
+  }
+
+  expect_failures = [var.cloud_init]
 }
 
 run "large" {

@@ -2,7 +2,7 @@ schema: catalog-item/v1
 item: gcp/vm-backup
 tier: solution
 version: 0.1.0
-fits: A private Linux virtual machine on the company network, with disk snapshots and daily backups in a backup vault
+fits: A private Linux virtual machine on the company network, with disk snapshots and daily backups in a backup vault. Restoring a backup needs two grants by hand after the first apply
 needs_network: true
 uses: [gcp/workload-identity@0.1.0]
 outputs: [instance_id, private_ip, instance_identity]
@@ -38,6 +38,11 @@ settings:
       minimum: 1
       maximum: 5
       default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000
     subnet:
       type: string
       description: "gcp only: name of the subnet to use; by default the network's first one in this region."

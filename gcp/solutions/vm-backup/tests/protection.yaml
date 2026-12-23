@@ -17,6 +17,8 @@ prevent_destroy: [google_compute_disk.boot]
 # A newer image in the family must not replace the disk.
 ignore_changes:
   google_compute_disk.boot: [image]
+  # cloud_init runs when the VM is first made. A later text does nothing.
+  google_compute_instance.this: ['metadata["user-data"]']
 depends_on:
   # A removal that stops at the VM's protection leaves the snapshot schedule on the disk.
   google_compute_instance.this:
