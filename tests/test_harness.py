@@ -10,6 +10,7 @@ from pathlib import Path
 import harness
 import pytest
 import stubs
+import test_protection as protection
 from cloud_factory.boundaries import expand_request
 from cloud_factory.catalog import load_item
 from harness import TerraformError, run_item, run_root, tagged_copy
@@ -344,8 +345,23 @@ def test_the_chain_tests_want_an_admin_role_on_aws(stub_runs):
     assert "assert ('admin_role' in {" in done.stdout
 
 
+@pytest.mark.parametrize("name", ("lax", "claims-null"))
+def test_the_chain_tests_want_public_ip_enforced(name, stub_runs):
+    done = stub_runs[name].result()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "1 failed" in done.stdout
+    assert "enforced_by" in done.stdout
+
+
 _RUN_OF = {"test_the_chain_tests_find_faults": "faulty",
            "test_the_chain_tests_want_an_admin_role_on_aws": "no-admin-role"}
+
+
+# What a faulty account says of the guardrails: public_ip left to the pipeline, or one unsaid.
+_ENFORCED_BY = {
+    "lax": '${{for name in keys(var.guardrails) : name => name == "public_ip" ? "pipeline" : "cloud"}}',
+    "claims-null": '${{for name in keys(var.guardrails) : name => name == "audit_logs" ? null : "cloud"}}',
+}
 
 
 @pytest.fixture(scope="module")
@@ -359,6 +375,9 @@ def stub_runs(request, tmp_path_factory):
                             more=stubs.CLASHES)
         if name == "no-admin-role":
             stubs.write_account(catalog, cloud, admin_role=None)
+        if name in _ENFORCED_BY:
+            stubs.write_account(catalog, cloud, "arn:aws:iam::222233334444:role/FactoryAdmin",
+                                _ENFORCED_BY[name])
         if name == "gcp":
             # The stubs have no Terraform tests of their own, so add an item that has.
             stubs.write_item(catalog, "gcp/modules/sample", (), {"email": None})
@@ -371,8 +390,324 @@ def stub_runs(request, tmp_path_factory):
             "aws": ("aws", "-k", "not existing"),
             "gcp": ("gcp", "tests/test_items.py::test_item[gcp/modules/sample]"),
             "faulty": ("gcp", "-k", "example or twice"),
-            "no-admin-role": ("aws", "-k", "aws-new")}
-    needed = {_RUN_OF.get(item.name) or item.callspec.params["cloud"]
+            "no-admin-role": ("aws", "-k", "aws-new"),
+            "lax": ("aws", "-k", "aws-new"),
+            "claims-null": ("aws", "-k", "aws-new")}
+    needed = {_RUN_OF.get(item.name) or item.callspec.params.get("cloud")
+              or item.callspec.params["name"]
               for item in request.session.items if "stub_runs" in item.fixturenames}
     with ThreadPoolExecutor() as pool:
         yield {name: run(name, *runs[name]) for name in runs if name in needed}
+
+
+# ---- what Terraform's tests cannot see: test_protection.py ----
+
+_ITEM = "aws/modules/thing"
+
+_GUARDED = """\
+# A comment may hold a brace } or a quote " and change nothing.
+/* lifecycle {
+     prevent_destroy = true
+   } */
+locals {
+  base = terraform_data.first.id // }
+  text = <<-EOT
+    resource "a" "b" { ${local.base} }
+    $${terraform_data.not_a_reference.id}
+  EOT
+}
+
+resource "terraform_data" "first" {
+  input = "a } b ${"{"} $${c} %%{d}"
+}
+
+resource "terraform_data" "kept" {
+  input = local.text
+
+  lifecycle {
+    prevent_destroy       = true
+    create_before_destroy = true
+    ignore_changes        = [input, triggers_replace["a.b"]]
+  }
+}
+
+resource "terraform_data" "last" {
+  for_each = toset(["a"])
+  input    = "%{for x in [terraform_data.kept.id]}${x}%{endfor}"
+}
+"""
+
+
+def protection_problems(tmp_path, rules: str, main_tf: str = _GUARDED, path: str = _ITEM):
+    catalog = tmp_path / "catalog"
+    shutil.rmtree(catalog, ignore_errors=True)
+    stubs.write_protected(catalog, path, main_tf, rules)
+    return protection.static_problems(Path(path), catalog)
+
+
+def one_problem(tmp_path, rules, *words, **item):
+    problems = protection_problems(tmp_path, rules, **item)
+    assert len(problems) == 1, problems
+    assert problems[0].startswith(f"{item.get('path', _ITEM)}/tests/protection.yaml: ")
+    for word in words:
+        assert word in problems[0]
+
+
+def test_protections_that_hold_are_no_problem(tmp_path):
+    assert protection_problems(tmp_path, """
+prevent_destroy: [terraform_data.kept]
+create_before_destroy: [terraform_data.kept]
+no_create_before_destroy: [terraform_data.last]
+ignore_changes: {terraform_data.kept: [input, 'triggers_replace["a.b"]']}
+depends_on: {terraform_data.last: [terraform_data.kept, terraform_data.first]}
+reads_only: {terraform_data.last: {terraform_data.kept: [id]}}
+""") == []
+
+
+@pytest.mark.parametrize("setting", (
+    "", "prevent_destroy = false", "prevent_destroy = var.keep", "# prevent_destroy = true"))
+def test_prevent_destroy_must_be_a_literal_true(tmp_path, setting):
+    one_problem(tmp_path, "prevent_destroy: [terraform_data.kept]",
+                "prevent_destroy", "terraform_data.kept",
+                main_tf=_GUARDED.replace("prevent_destroy       = true\n", setting + "\n"))
+
+
+def test_prevent_destroy_outside_lifecycle_does_not_count(tmp_path):
+    main_tf = 'resource "a_b" "c" {\n  prevent_destroy = true\n}\n'
+    one_problem(tmp_path, "prevent_destroy: [a_b.c]", "a_b.c", main_tf=main_tf)
+
+
+def test_create_before_destroy_must_be_set(tmp_path):
+    one_problem(tmp_path, "create_before_destroy: [terraform_data.first]",
+                "create_before_destroy", "terraform_data.first")
+
+
+@pytest.mark.parametrize("address", ("terraform_data.kept", "terraform_data.first"))
+def test_create_before_destroy_must_not_be_set(tmp_path, address):
+    # On `first` it comes from `kept`: Terraform extends it to all that a resource depends on.
+    one_problem(tmp_path, f"no_create_before_destroy: [{address}]",
+                "no_create_before_destroy", address, "terraform_data.kept")
+
+
+def test_ignored_changes_must_be_listed(tmp_path):
+    one_problem(tmp_path, "ignore_changes: {terraform_data.kept: [output]}",
+                "ignore_changes", "output")
+    one_problem(tmp_path, "ignore_changes: {terraform_data.first: [input]}",
+                "ignore_changes", "terraform_data.first")
+
+
+@pytest.mark.parametrize("source,target", (
+    ("terraform_data.first", "terraform_data.kept"),
+    ("terraform_data.kept", "terraform_data.last"),
+))
+def test_a_missing_dependency_is_found(tmp_path, source, target):
+    one_problem(tmp_path, f"depends_on: {{{source}: [{target}]}}", "depends_on", source, target)
+
+
+_MODULES = """\
+resource "a_b" "first" {}
+
+module "waits" {
+  source     = "./waits"
+  depends_on = [a_b.first]
+}
+
+module "is_given" {
+  source = "./given"
+  name   = a_b.first.id
+}
+
+resource "a_b" "after" {
+  name = module.waits.name
+}
+
+resource "a_b" "beside" {
+  name = module.is_given.name
+}
+
+resource "a_b" "behind" {
+  depends_on = [module.is_given]
+}
+"""
+
+
+def test_a_dependency_through_a_module(tmp_path):
+    assert protection_problems(tmp_path, """
+depends_on:
+  a_b.after: [a_b.first]
+  a_b.behind: [module.is_given]
+  module.waits: [a_b.first]
+""", _MODULES) == []
+    # An output may not depend on what the module is given, nor the whole module be made first.
+    one_problem(tmp_path, "depends_on: {a_b.beside: [a_b.first]}", "a_b.beside", main_tf=_MODULES)
+    one_problem(tmp_path, "depends_on: {a_b.after: [module.waits]}", "module.waits",
+                main_tf=_MODULES)
+
+
+def test_create_before_destroy_can_come_through_a_module(tmp_path):
+    # `made_from` may get the name it passes to the module's resources replaced first too.
+    main_tf = _MODULES + ('resource "a_b" "made_from" {\n  name = module.is_given.name\n'
+                          '  lifecycle {\n    create_before_destroy = true\n  }\n}\n')
+    one_problem(tmp_path, "no_create_before_destroy: [a_b.first]", "a_b.made_from",
+                main_tf=main_tf)
+
+
+_READS = """\
+resource "a_definition" "this" {
+  for_each = var.policies
+}
+
+locals {
+  shown = { for name, made in a_definition.this : name => made.display_name }
+  ids   = a_definition.this["a"].id
+}
+
+resource "a_assignment" "this" {
+  policy_id  = a_definition.this[each.key].id
+  other      = one(a_definition.this[*].id)
+  name       = %s
+  depends_on = [a_definition.this]
+}
+"""
+_READS_ONLY_ID = "reads_only: {a_assignment.this: {a_definition.this: [id]}}"
+
+
+def test_reading_only_the_id_is_fine(tmp_path):
+    assert protection_problems(tmp_path, _READS_ONLY_ID, _READS % "local.ids") == []
+
+
+@pytest.mark.parametrize("value,read", (
+    ("a_definition.this[each.key].description", "description"),
+    ('"x-${a_definition.this["a"].name}"', "name"),
+    ("local.shown[each.key]", "local.shown"),
+    ("jsonencode(a_definition.this)", "the whole"),
+))
+def test_reading_anything_else_is_found(tmp_path, value, read):
+    one_problem(tmp_path, _READS_ONLY_ID, "reads_only", "a_definition.this", read,
+                main_tf=_READS % value)
+
+
+@pytest.mark.parametrize("rules,words", (
+    ("prevent_destory: [a_b.c]", ("prevent_destory",)),
+    ("prevent_destroy: terraform_data.kept", ("prevent_destroy",)),
+    ("prevent_destroy: [terraform_data.gone]", ("prevent_destroy", "terraform_data.gone")),
+    ("prevent_destroy: ['terraform_data.kept[0]']", ("prevent_destroy", "kept[0]")),
+    ("prevent_destroy: [local.base]", ("prevent_destroy", "local.base")),
+    ("depends_on: {terraform_data.last: [terraform_data.gone]}",
+     ("depends_on", "terraform_data.gone")),
+    ("depends_on: {terraform_data.gone: [terraform_data.first]}",
+     ("depends_on", "terraform_data.gone")),
+    ("depends_on: [terraform_data.first]", ("depends_on",)),
+    ("reads_only: {terraform_data.last: [id]}", ("reads_only",)),
+    ("reads_only: {terraform_data.last: {terraform_data.gone: [id]}}",
+     ("reads_only", "terraform_data.gone")),
+    ("refusals: [{set: {a: 1}}]", ("refusals", "says")),
+    ("refusals: [{set: {a: 1}, says: []}]", ("refusals", "says")),
+    ("refusals: [{set: {a: 1}, says: [x], and: 1}]", ("refusals", "and")),
+    ("[prevent_destroy]", ("protection.yaml",)),
+    ("", ("protection.yaml",)),
+))
+def test_a_wrong_protection_file_is_refused(tmp_path, rules, words):
+    one_problem(tmp_path, rules, *words)
+
+
+@pytest.mark.parametrize("item", ("foundation", "account"))
+def test_foundation_and_account_must_protect_something(tmp_path, item):
+    path = f"gcp/solutions/{item}"
+    stubs.write_protected(tmp_path, path)
+    stubs.write_protected(tmp_path, "gcp/solutions/other")
+    assert [folder.as_posix() for folder in protection.protected_items(tmp_path)] == [path]
+    assert protection.static_problems(Path(path), tmp_path) == [
+        f"{path}/tests/protection.yaml: is missing; {item} must list what has prevent_destroy"]
+    (tmp_path / path / "tests" / "protection.yaml").write_text("prevent_destroy: []\n")
+    problems = protection.static_problems(Path(path), tmp_path)
+    assert len(problems) == 1 and "prevent_destroy" in problems[0]
+
+
+@pytest.mark.parametrize("main_tf", (
+    'resourse "a_b" "c" {}\n',
+    'resource "a_b" "c" {\n  name = "open\n}\n',
+    'resource "a_b" "c" {\n',
+    'resource "a_b" "c" {}\n}\n',
+    'locals {\n  a = <<EOT\nno end\n}\n',
+    'locals {\n  a = `b`\n}\n',
+    '/* never closed\n',
+    'name = "outside a block"\n',
+))
+def test_terraform_that_cannot_be_read_fails(tmp_path, main_tf):
+    with pytest.raises(protection.UnreadableTerraform, match="main.tf:[0-9]+: "):
+        protection_problems(tmp_path, "prevent_destroy: [a_b.c]", main_tf)
+
+
+@pytest.mark.parametrize("name", ("more.tf.json", "override.tf", "main_override.tf"))
+def test_files_that_are_not_read_fail(tmp_path, name):
+    folder = stubs.write_protected(tmp_path, _ITEM, protection="refusals: []\n")
+    (folder / name).write_text("{}")
+    with pytest.raises(protection.UnreadableTerraform, match=name):
+        protection.static_problems(Path(_ITEM), tmp_path)
+
+
+def _refusals(set_: str, says: str) -> str:
+    return f"refusals:\n  - set: {set_}\n    says: {says}\n"
+
+
+_NOWHERE = "{policies: [{name: 'a ${b} %{c}', place: nowhere, document: '{}'}]}"
+
+
+def refusal_problems(tmp_path, rules, path=_ITEM, main_tf=stubs.PROTECTED):
+    stubs.write_protected(tmp_path / "catalog", path, main_tf, rules)
+    return protection.refusal_problems(Path(path), tmp_path / "work", tmp_path / "catalog")
+
+
+def test_refusals_are_planned(tmp_path):
+    rules = "refusals:\n" + "".join(
+        f"  - set: {set_}\n    says: {says}\n" for set_, says in (
+            (_NOWHERE, "[workloads/prod, hierarchy]"),       # holds
+            (_NOWHERE, "[workloads/prod, subscription]"),    # a word is missing
+            ("{policies: []}", "[workloads/prod]"),          # not refused
+            ("{policies: nowhere}", "[policies]"),           # an error, but no refusal
+            (_NOWHERE, "[main.tf]"),                         # not part of the message
+            ("{polices: []}", "[workloads/prod]")))          # no such variable
+    problems = refusal_problems(tmp_path, rules)
+    assert [problem.split(": ")[1] for problem in problems] == [
+        "refusals[5]", "refusals[1]", "refusals[2]", "refusals[3]", "refusals[4]"]
+    assert "polices" in problems[0]
+    assert "subscription" in problems[1] and "such as workloads/prod" in problems[1]
+    assert "not refused" in problems[2]
+
+
+def test_a_refusal_needs_only_what_it_changes_on_a_foundation(tmp_path):
+    # The base is what the factory's own root gives the item.
+    main_tf = stubs.PROTECTED + "".join(
+        f'variable "{name}" {{\n  type = any\n}}\n'
+        for name in ("company", "starting_point", "org", "hierarchy", "tags"))
+    rules = "prevent_destroy: [terraform_data.this]\n" + _refusals(_NOWHERE, "[workloads/prod]")
+    path = "aws/solutions/foundation"
+    # The test company approves each item at its version.
+    (tmp_path / "catalog" / path).mkdir(parents=True)
+    (tmp_path / "catalog" / path / "item.yaml").write_text("version: 0.1.0\n")
+    assert refusal_problems(tmp_path, rules, path, main_tf) == []
+
+
+@pytest.mark.parametrize("item,asked", (("boundary", ("_root", "boundary")),
+                                        ("api", ("_app_root", "api"))))
+def test_refusals_of_later_items_start_from_the_chain(tmp_path, item, asked):
+    for name in ("boundary", "api"):
+        (tmp_path / "gcp" / "solutions" / name / "tests").mkdir(parents=True)
+        (tmp_path / "gcp" / "solutions" / name / "item.yaml").write_text("version: 0.1.0\n")
+    (tmp_path / "gcp/solutions/api/tests/example.yaml").write_text("image: an/image\n")
+    calls = []
+    inputs = {"source": "x", "tags": {"a": "$${b} %%{c}"}}
+
+    class Built:
+        def _root(self, step):
+            calls.append(("_root", step))
+            return {"module": {step: inputs}}
+
+        def _app_root(self, uses):
+            calls.append(("_app_root", uses[0]["solution"].partition("/")[2]))
+            return {"module": {uses[0]["name"]: inputs}}
+
+    folder = Path("gcp/solutions") / item
+    assert protection._base(folder, tmp_path, lambda cloud: Built()) == {"tags": {"a": "${b} %{c}"}}
+    assert calls == [asked]
