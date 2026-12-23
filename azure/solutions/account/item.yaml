@@ -1,0 +1,12 @@
+schema: catalog-item/v1
+item: azure/account
+tier: solution
+version: 0.1.0
+fits: One app environment's subscription with its guardrails, read access and audit logs, run by the factory
+needs_network: false
+uses: [azure/names@0.1.0]
+outputs: [cloud_id, admin_role, enforced_by]
+settings:
+  type: object
+  additionalProperties: false
+  properties: {}
