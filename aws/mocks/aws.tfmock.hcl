@@ -99,3 +99,30 @@ mock_resource "aws_ssoadmin_permission_set" {
     arn = "arn:aws:sso:::permissionSet/ssoins-0a1b2c3d4e5f6071/ps-0a1b2c3d4e5f6071"
   }
 }
+
+mock_resource "aws_security_group" {
+  defaults = {
+    id = "sg-0a1b2c3d4e5f60718"
+  }
+}
+
+# The password itself is only in the secret, never here.
+mock_resource "aws_db_instance" {
+  defaults = {
+    address = "acme-orders-dev-api.abcdefghijkl.us-east-1.rds.amazonaws.com"
+    master_user_secret = [{
+      kms_key_id    = "arn:aws:kms:us-east-1:222233334444:key/0a1b2c3d-0000-0000-0000-000000000000"
+      secret_arn    = "arn:aws:secretsmanager:us-east-1:222233334444:secret:rds!db-0a1b2c3d-AbCdEf"
+      secret_status = "active"
+    }]
+  }
+}
+
+mock_resource "aws_ecs_express_gateway_service" {
+  defaults = {
+    ingress_paths = [{
+      access_type = "PRIVATE"
+      endpoint    = "ac-0a1b2c3d.ecs.us-east-1.on.aws"
+    }]
+  }
+}
