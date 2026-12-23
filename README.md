@@ -56,6 +56,7 @@ git ignores. `terraform init` runs one at a time, also when two test runs share 
 | Test file | What it runs |
 |---|---|
 | `test_items.py` | each item's format check, `validate` and own tests; the factory's check of every `item.yaml` |
+| `test_wiring.py` | what each item [hands to its modules](#what-an-item-hands-to-its-modules), read from the run `test_items.py` makes |
 | `test_chain.py` | foundation, account, boundary, handoff and app in order, each fed by the one before |
 | `test_shared.py` | each solution and blueprint against [`shared_settings.yaml`](#settings-every-cloud-shares) |
 | `test_harness.py` | the harness itself, on `sample_item/` and on small stand-in items from `stubs.py`. The stand-ins of a cloud are skipped once it has its own `boundary` |
@@ -74,6 +75,7 @@ Nothing under `tests/` needs an edit: items and clouds are found by their folder
    | `README.md` | what it builds, its limits, and what is not proven live |
    | `tests/*.tftest.hcl` | its own tests. An item without one fails |
    | `tests/example.yaml` | solutions and blueprints for teams: a value for each required setting and nothing else. `{}` if there are none |
+   | `tests/wiring.yaml` | solutions and blueprints that call a module: [what they hand to it](#what-an-item-hands-to-its-modules) |
 
 2. Write the tests against the simulated provider that all of the cloud's items share:
 
@@ -181,6 +183,56 @@ nested:
 # More settings that hold a name.
 also: [workspace_name]
 ```
+
+### What an item hands to its modules
+
+A `*.tftest.hcl` cannot read what is inside a child module, so a setting that a solution drops or
+swaps on the way there passes every test. List what your item relies on in its `tests/wiring.yaml`,
+under that name only:
+
+```yaml
+- run: wired           # a run of the item's own tests
+  expect:              # resource address: the attributes to compare
+    module.database.aws_db_instance.this:
+      backup_retention_period: 14
+      multi_az: true
+    module.service.module.task_role.aws_iam_role_policy.this[0]:
+      policy: {json: {Statement: [{Action: ["secretsmanager:GetSecretValue"]}]}}
+  absent: [module.service.aws_lb_listener.http]
+```
+
+Every solution and blueprint, other than `foundation`, `account` and `boundary`, that calls a module
+or another item must name under `expect` at least one address in each, except `modules/names`. Any
+other item may have the file too.
+
+`python3 -m pytest -q tests/test_items.py tests/test_wiring.py -k <name>` checks it. The two share
+one run of Terraform.
+
+**The run** is one in `tests/*.tftest.hcl`, with a name no other file of the item uses. A run that
+applies is best: at plan time, IDs and other computed values are not known. So that a dropped or
+swapped setting shows:
+
+- set each setting the item hands on to something other than its default
+- give IDs that must be told apart their own values with `override_resource`, in a run with its own
+  `state_key`. The mocks give every resource of a type the same ID and ARN
+- do not use `override_module` on a module you look into: it then has no resources
+
+**An address** is written as Terraform writes it, with `[0]` or `["key"]` where there is one. When
+one is not found, the message lists those the run has. `absent` also fails for any instance of the
+address, and for everything inside a module. It also fails when the run has nothing in the address's
+module, but a misspelled resource type or name there passes.
+
+**A value** is compared like this:
+
+- a map: every name you give must be there and match. More names may be there, so an extra label or
+  setting goes unnoticed. `{}` matches only an empty map
+- a list, such as a nested block, which Terraform shows as a list also when there is one: the same
+  number of entries, in the order Terraform shows them
+- `{json: ...}`: a string of JSON, such as a policy, compared by the same two rules
+- anything else: the same value of the same type, so `"512"` is not `512`
+- a sensitive value is compared, and printed as `(sensitive)`
+
+Only the attributes you name are compared. A plan does not show data sources.
 
 ## Release an item
 

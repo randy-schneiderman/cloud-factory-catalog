@@ -214,7 +214,23 @@ def _init(cwd: Path, data_dir: Path) -> None:
                                 online=True))
 
 
-def run_item(folder: Path) -> None:
+@dataclass(frozen=True)
+class ItemRun:
+    """What running an item's own tests showed."""
+    messages: list[dict]  # of `terraform test -json -verbose`: with each run's plan or state
+    modules: dict[str, str]  # the folder of each module the item calls itself, by the call's name
+
+
+def _module_calls(data_dir: Path) -> dict[str, str]:
+    """From the list `terraform init` writes: each call's folder, relative to the item's."""
+    file = data_dir / "modules" / "modules.json"
+    listed = json.loads(file.read_text(encoding="utf-8"))["Modules"] if file.is_file() else []
+    # A dot in the key is a call inside another module, or a module that a test runs.
+    return {module["Key"]: module["Dir"] for module in listed
+            if module["Key"] and "." not in module["Key"]}
+
+
+def run_item(folder: Path) -> ItemRun:
     """Check one item the way its author does: format, `init`, `validate` and its own tests."""
     lock_file = folder / ".terraform.lock.hcl"
     with tempfile.TemporaryDirectory() as data:
@@ -228,11 +244,13 @@ def run_item(folder: Path) -> None:
             _init(folder, Path(data))
             done = run_terraform(folder, Path(data), "validate", "-json")
             _raise_if_failed(done, json.loads(done.stdout)["diagnostics"])
-            messages = _messages(run_terraform(folder, Path(data), "test", "-json"))
+            modules = _module_calls(Path(data))
+            messages = _messages(run_terraform(folder, Path(data), "test", "-json", "-verbose"))
         finally:
             lock_file.unlink(missing_ok=True)
     if not any(m.get("test_summary", {}).get("passed") for m in messages):
         raise TerraformError([f"{folder.name}: no test ran; add one to tests/*.tftest.hcl"])
+    return ItemRun(messages, modules)
 
 
 # ---- running a root ----

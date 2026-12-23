@@ -10,6 +10,7 @@ from pathlib import Path
 import harness
 import pytest
 import stubs
+import test_wiring as wiring
 from cloud_factory.boundaries import expand_request
 from cloud_factory.catalog import load_item
 from harness import TerraformError, run_item, run_root, tagged_copy
@@ -237,6 +238,221 @@ def test_run_item_wants_a_test(small_item):
     (small_item / "tests" / "colour.tftest.hcl").unlink()
     with pytest.raises(TerraformError, match="no test ran"):
         run_item(small_item)
+
+
+# ---- what an item hands to its modules: test_wiring.py ----
+
+_THING = Path("aws/solutions/thing")
+# Names each module the stub calls, so that only what a test adds is a problem.
+_BOTH = """\
+- run: wired
+  expect:
+    module.queue.terraform_data.this[0]: {input: queue}
+    module.store.terraform_data.this: {input: {size: large, days: 14}}
+"""
+
+
+@pytest.fixture(scope="module")
+def wired(tmp_path_factory):
+    """The stub solution and what the harness got from running it, once for all these tests."""
+    catalog = tmp_path_factory.mktemp("wired")
+    return catalog, run_item(stubs.write_wired(catalog))
+
+
+def wiring_problems(wired, text: str | None, file: str = "tests/wiring.yaml") -> list[str]:
+    """The problems of the stub solution with `text` as its wiring.yaml."""
+    catalog, done = wired
+    here = catalog / _THING
+    for old in [*here.glob("wiring.*"), *here.glob("tests/wiring.*")]:
+        old.unlink()
+    if text is not None:
+        (here / file).write_text(text)
+    return wiring.wiring_problems(_THING, done, catalog)
+
+
+def wiring_problem(wired, text, *words):
+    problems = wiring_problems(wired, text)
+    assert len(problems) == 1, problems
+    assert problems[0].startswith(f"{_THING.as_posix()}/tests/wiring.yaml: ")
+    for word in words:
+        assert word in problems[0], problems[0]
+    return problems[0]
+
+
+def expected(address: str, attributes: str, run: str = "wired") -> str:
+    """`_BOTH` and one more entry."""
+    return f"{_BOTH}- run: {run}\n  expect:\n    {address}: {attributes}\n"
+
+
+def test_wiring_that_holds_is_no_problem(wired):
+    assert wiring_problems(wired, _BOTH + """\
+  absent: [module.store.terraform_data.gone, module.cache]
+- run: planned
+  expect:
+    module.store.terraform_data.this:
+      input:
+        size: small
+        none: {}
+        policy: {json: {Version: 2012-10-17, Statement: [{Action: ["db:Read"]}]}}
+""") == []
+
+
+@pytest.mark.parametrize("wanted,found", (
+    ("{size: small}", ('input.size: wanted "small", found "large"',)),
+    ("{days: '14'}", ('input.days: wanted "14", found 14',)),
+    ("{days: true}", ("input.days: wanted true, found 14",)),
+    ("{gone: 1}", ("input has no gone", "days, none, policy, size")),
+    ("{none: {a: 1}}", ("input.none has no a",)),
+    ("{size: {a: 1}}", ('input.size: wanted {"a": 1}, found "large"',)),
+    ("large", ('input: wanted "large", found {',)),
+    ("{}", ("input: wanted {}, found {",)),
+))
+def test_wiring_shows_the_wanted_and_the_found_value(wired, wanted, found):
+    wiring_problem(wired, expected("module.store.terraform_data.this", f"{{input: {wanted}}}"),
+                   "run wired: module.store.terraform_data.this: ", *found)
+
+
+@pytest.mark.parametrize("wanted,found", (
+    ('{Statement: [{Action: ["db:Write"]}]}',
+     ('policy.Statement[0].Action[0]: wanted "db:Write", found "db:Read"',)),
+    ("{Statement: []}", ("policy.Statement: wanted 0 entries [], found 1 entries",)),
+    ("{Statement: [{Condition: {}}]}",
+     ("policy.Statement[0] has no Condition", "Action, Effect, Resource")),
+))
+def test_wiring_reads_json(wired, wanted, found):
+    wiring_problem(wired, expected("module.store.terraform_data.this",
+                                   f"{{input: {{policy: {{json: {wanted}}}}}}}"), *found)
+
+
+def test_wiring_wants_json_where_it_says_json(wired):
+    wiring_problem(wired,
+                   expected("module.store.terraform_data.this", "{input: {size: {json: {}}}}"),
+                   'input.size: is not JSON: "large"')
+
+
+@pytest.mark.parametrize("wanted", (
+    "{input: {password: wrong}}", "{input: {password: {json: {}}}}", "{input: {password: {a: 1}}}",
+    "{input: wrong}",
+))
+def test_wiring_hides_sensitive_values(wired, wanted):
+    problem = wiring_problem(wired, expected("module.store.terraform_data.secret", wanted),
+                             "(sensitive)")
+    assert "hunter2" not in problem
+
+
+@pytest.mark.parametrize("wanted", ("{input: {gone: 1}}", "{input: {user: nobody}}", "{input: []}"))
+def test_wiring_hides_what_is_inside_a_sensitive_value(wired, wanted):
+    problem = wiring_problem(wired, expected("module.store.terraform_data.whole", wanted),
+                             "(sensitive)")
+    assert "app" not in problem.partition("terraform_data.whole")[2]
+
+
+def test_wiring_compares_sensitive_values(wired):
+    assert wiring_problems(wired, expected("module.store.terraform_data.secret",
+                                           "{input: {password: hunter2}}")) == []
+
+
+def test_wiring_wants_values_that_the_plan_knows(wired):
+    wiring_problem(wired, expected("module.store.terraform_data.later", "{input: {id: x}}",
+                                   "planned"),
+                   "run planned: ", "input.id: is not known at plan time")
+    wiring_problem(wired, expected("module.store.terraform_data.later", "{id: x}", "planned"),
+                   "id: is not known at plan time")
+    assert wiring_problems(wired, expected("module.store.terraform_data.later",
+                                           "{input: {size: small}}", "planned")) == []
+
+
+@pytest.mark.parametrize("entry,words", (
+    ("- run: gone\n  absent: [a.b]", ("there is no run gone", "planned, twice, wired")),
+    ("- run: twice\n  absent: [a.b]", ("run twice", "more.tftest.hcl", "thing.tftest.hcl")),
+    ("- run: wired\n  expect: {module.store.terraform_data.gone: {input: 1}}",
+     ("run wired: there is no module.store.terraform_data.gone",
+      "module.queue.terraform_data.this[0], module.store.terraform_data.later")),
+    ("- run: wired\n  expect: {module.queue.terraform_data.this: {input: queue}}",
+     ("there is no module.queue.terraform_data.this;", "module.queue.terraform_data.this[0]")),
+    ("- run: without_queue\n  expect: {'module.queue.terraform_data.this[0]': {input: queue}}",
+     ("run without_queue: there is no module.queue",)),
+    ("- run: wired\n  expect: {module.store.terraform_data.this: {colour: red}}",
+     ("module.store.terraform_data.this has no colour; it has: ", "input")),
+    ("- run: wired\n  absent: [module.store.terraform_data.this]",
+     ("run wired: module.store.terraform_data.this must be absent",)),
+    ("- run: wired\n  absent: [module.queue.terraform_data.this]",
+     ("module.queue.terraform_data.this[0]",)),
+    ("- run: wired\n  absent: [module.store]", ("module.store must be absent",)),
+    ("- run: wired\n  absent: [module.stor.terraform_data.this]",
+     ("the run has nothing in module.stor", "module.store.terraform_data.this")),
+    ("- run: without_queue\n  absent: [module.queue.terraform_data.this]",
+     ("the run has nothing in module.queue",)),
+))
+def test_wiring_fails_by_name_and_lists_what_there_is(wired, entry, words):
+    wiring_problem(wired, _BOTH + entry + "\n", *words)
+
+
+@pytest.mark.parametrize("text,words", (
+    ("- run: wired\n  expects: {a.b: {c: 1}}\n", ("wiring[0]", "'expects' was unexpected")),
+    ("- run: wired\n", ("wiring[0]: has neither expect nor absent",)),
+    ("- absent: [a.b]\n", ("wiring[0]", "'run' is a required property")),
+    ("- run: wired\n  expect: {}\n", ("wiring[0].expect",)),
+    ("- run: wired\n  expect: {a.b: {}}\n", ("wiring[0].expect.a.b",)),
+    ("- run: wired\n  absent: []\n", ("wiring[0].absent",)),
+    ("[]\n", ("wiring",)),
+    ("", ("wiring",)),
+    ("run: wired\n", ("is not of type 'array'",)),
+    ("- run: wired\n  run: planned\n  absent: [a.b]\n", ("wiring[0].run: appears twice",)),
+    ("- run: [\n", ("line 2", "not valid YAML")),
+))
+def test_a_wrong_wiring_file_is_refused(wired, text, words):
+    wiring_problem(wired, text, *words)
+
+
+@pytest.mark.parametrize("file", ("wiring.yaml", "tests/wiring.yml"))
+def test_a_misnamed_wiring_file_is_refused(wired, file):
+    problems = wiring_problems(wired, _BOTH, file)
+    assert problems == [f"{_THING.as_posix()}/{file}: is not read; the file is tests/wiring.yaml"]
+
+
+@pytest.mark.parametrize("text,missing", (
+    (None, ("queue", "store")),
+    ("- run: wired\n  expect: {'module.queue.terraform_data.this[0]': {input: queue}}\n",
+     ("store",)),
+    # Saying only that something is not there checks nothing that was handed over.
+    ("- run: wired\n  absent: [module.queue.terraform_data.gone, module.store.a.b]\n",
+     ("queue", "store")),
+))
+def test_a_solution_must_check_each_module_it_calls(wired, text, missing):
+    problems = wiring_problems(wired, text)
+    assert [problem.partition("expect names nothing in ")[2] for problem in problems] == [
+        f"module.{name}, which is called from aws/modules/{name}" for name in missing], problems
+
+
+@pytest.mark.parametrize("path", ("aws/solutions/foundation", "aws/modules/thing"))
+def test_the_factory_items_and_modules_need_no_wiring(wired, path):
+    catalog, done = wired
+    assert wiring.wiring_problems(Path(path), done, catalog) == []
+
+
+def test_the_items_to_check_are_found(tmp_path):
+    for folder in ("aws/solutions/api", "aws/solutions/account", "aws/blueprints/web",
+                   "aws/modules/plain", "aws/modules/checked/tests", "aws/modules/typo",
+                   "aws/solutions/boundary/tests"):
+        (tmp_path / folder).mkdir(parents=True)
+    for file in ("aws/modules/checked/tests/wiring.yaml", "aws/modules/typo/wiring.yml",
+                 "aws/solutions/boundary/tests/wiring.yaml"):
+        (tmp_path / file).write_text("")
+    assert [folder.as_posix() for folder in wiring.wired_items(tmp_path)] == [
+        "aws/blueprints/web", "aws/modules/checked", "aws/modules/typo", "aws/solutions/api",
+        "aws/solutions/boundary"]
+
+
+def test_wiring_runs_in_a_catalog_without_an_edit(tmp_path):
+    """This repo's own test files, on the stub: one run of the item serves both tests."""
+    stubs.write_wired(tmp_path)
+    (tmp_path / "aws/solutions/thing/tests/wiring.yaml").write_text(_BOTH.replace("14", "15"))
+    done = run_chain_tests(tmp_path, "tests/test_wiring.py", "tests/test_items.py::test_item")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "FAILED tests/test_wiring.py::test_wiring[aws/solutions/thing]" in done.stdout
+    assert "PASSED tests/test_items.py::test_item[aws/solutions/thing]" in done.stdout
+    assert "input.days: wanted 15, found 14" in done.stdout
 
 
 # ---- the catalog's items and the company ----

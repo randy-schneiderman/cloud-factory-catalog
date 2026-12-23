@@ -91,6 +91,127 @@ CLASHES = {
 }
 
 
+# Stand-ins for what test_wiring.py reads: two modules, and a solution that calls both and `names`.
+# Only Terraform's own `terraform_data`, so that no provider is needed.
+_WIRED = {
+    "aws/modules/names/main.tf": """\
+output "value" {
+  value = "acme"
+}
+""",
+    "aws/modules/queue/main.tf": """\
+resource "terraform_data" "this" {
+  count = 1
+  input = "queue"
+}
+""",
+    "aws/modules/store/main.tf": """\
+variable "size" {
+  type = string
+}
+
+variable "days" {
+  type = number
+}
+
+variable "password" {
+  type      = string
+  sensitive = true
+}
+
+resource "terraform_data" "this" {
+  input = {
+    size = var.size
+    days = var.days
+    none = {}
+    policy = jsonencode({
+      Version   = "2012-10-17"
+      Statement = [{ Effect = "Allow", Action = ["db:Read"], Resource = "*" }]
+    })
+  }
+}
+
+resource "terraform_data" "secret" {
+  input = { user = "app", password = var.password }
+}
+
+resource "terraform_data" "whole" {
+  input = sensitive({ user = "app" })
+}
+
+resource "terraform_data" "later" {
+  input = { id = terraform_data.this.id, size = var.size }
+}
+""",
+    "aws/solutions/thing/main.tf": """\
+variable "size" {
+  type    = string
+  default = "small"
+}
+
+variable "days" {
+  type    = number
+  default = 7
+}
+
+module "names" {
+  source = "../../modules/names"
+}
+
+module "queue" {
+  source = "../../modules/queue"
+}
+
+module "store" {
+  source = "../../modules/store"
+
+  size     = var.size
+  days     = var.days
+  password = "hunter2"
+}
+""",
+    "aws/solutions/thing/tests/thing.tftest.hcl": """\
+run "wired" {
+  variables {
+    size = "large"
+    days = 14
+  }
+}
+
+# A state of its own: after an apply, a plan knows every ID.
+run "planned" {
+  command   = plan
+  state_key = "planned"
+}
+
+run "without_queue" {
+  state_key = "without_queue"
+
+  override_module {
+    target = module.queue
+  }
+}
+
+run "twice" {
+  command = plan
+}
+""",
+    "aws/solutions/thing/tests/more.tftest.hcl": """\
+run "twice" {
+  command = plan
+}
+""",
+}
+
+
+def write_wired(catalog: Path) -> Path:
+    """`aws/solutions/thing` and the modules it calls, in HCL. There is no wiring.yaml yet."""
+    for path, text in _WIRED.items():
+        (catalog / path).parent.mkdir(parents=True, exist_ok=True)
+        (catalog / path).write_text(text)
+    return catalog / "aws" / "solutions" / "thing"
+
+
 def write_item(catalog: Path, path: str, inputs, outputs: dict, *, settings: dict | None = None,
                required=(), example: dict | None = None, **terraform) -> None:
     """Write one item: `item.yaml`, `main.tf.json` and, if given, `tests/example.yaml`."""
