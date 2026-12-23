@@ -46,7 +46,7 @@ output "enforced_by" {
   value = local.guarded ? {
     allowed_regions    = "cloud"
     public_ip          = var.guardrails.public_ip == "denied" ? "cloud" : "pipeline"
-    public_storage     = var.guardrails.public_storage == "denied" ? "cloud" : "pipeline"
+    public_storage     = "pipeline" # a static website can be switched on where Azure Policy does not see it
     identity_keys      = var.guardrails.identity_keys == "denied" ? "cloud" : "pipeline"
     encryption_at_rest = var.guardrails.encryption_at_rest == "required" ? "cloud" : "pipeline"
     audit_logs         = var.guardrails.audit_logs == "central" ? "cloud" : "pipeline"

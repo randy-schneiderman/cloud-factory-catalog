@@ -21,8 +21,17 @@ locals {
         parameters = merge(local.deny, { listOfAllowedLocations = { value = sort(distinct(var.guardrails.allowed_regions)) } })
       }
 
-      # Load balancers, gateways and virtual machines are public only through a public IP address.
-      # Front Door needs none of ours, and can bring the internet to a private service.
+      # An account names its regions inside itself, where "Allowed locations" does not look.
+      cosmos-regions = {
+        guardrail  = "allowed_regions"
+        title      = "Azure Cosmos DB allowed locations"
+        definition = "0473574d-2d43-4217-aefe-941fcdf7e684"
+        parameters = { policyEffect = { value = "Deny" }, listOfAllowedLocations = { value = sort(distinct(var.guardrails.allowed_regions)) } }
+      }
+
+      # Virtual machines, load balancers and most gateways are public only through one of the first two.
+      # The others get addresses that Azure manages, which are no resource here, or bring the internet
+      # to a private service without one.
       public-resources = {
         guardrail  = "public_ip"
         title      = "Not allowed resource types"
@@ -32,6 +41,14 @@ locals {
           "Microsoft.Network/publicIPPrefixes",
           "Microsoft.Network/frontDoors",
           "Microsoft.Cdn/profiles",
+          "Microsoft.Network/virtualWans",
+          "Microsoft.Network/virtualHubs",
+          "Microsoft.Network/vpnGateways",
+          "Microsoft.Network/p2sVpnGateways",
+          "Microsoft.Network/networkVirtualAppliances",
+          "Microsoft.Network/azureFirewalls",
+          "Microsoft.ApiManagement/service",
+          "Microsoft.Web/staticSites",
         ] } })
       }
       container-environments = {
@@ -52,12 +69,6 @@ locals {
         definition = "0fdf0491-d080-4575-b627-ad0e843cba0f"
         parameters = local.deny
       }
-      key-vaults = {
-        guardrail  = "public_ip"
-        title      = "Azure Key Vault should disable public network access"
-        definition = "405c5871-3e91-4644-8a63-58e19d68ff5b"
-        parameters = local.deny
-      }
       search-services = {
         guardrail  = "public_ip"
         title      = "Azure AI Search services should disable public network access"
@@ -68,6 +79,30 @@ locals {
         guardrail  = "public_ip"
         title      = "Azure Synapse workspaces should disable public network access"
         definition = "38d8df46-cf4e-4073-8e03-48c24b29de0d"
+        parameters = local.deny
+      }
+      app-service-apps = {
+        guardrail  = "public_ip"
+        title      = "App Service apps should disable public network access"
+        definition = "1b5ef780-c53c-4a64-87f3-bb9c8c8094ba"
+        parameters = local.deny
+      }
+      app-service-app-slots = {
+        guardrail  = "public_ip"
+        title      = "App Service app slots should disable public network access"
+        definition = "701a595d-38fb-4a66-ae6d-fb3735217622"
+        parameters = local.deny
+      }
+      function-apps = {
+        guardrail  = "public_ip"
+        title      = "Function apps should disable public network access"
+        definition = "969ac98b-88a8-449f-883c-2e9adb123127"
+        parameters = local.deny
+      }
+      function-app-slots = {
+        guardrail  = "public_ip"
+        title      = "Function app slots should disable public network access"
+        definition = "11c82d0c-db9f-4d7b-97c5-f3f9aa957da2"
         parameters = local.deny
       }
 
@@ -120,9 +155,15 @@ resource "azurerm_subscription_policy_assignment" "guardrail" {
 # Rules of our own, where no built-in one holds. Every field is one that Azure lists as an alias.
 locals {
   # The IP configurations of the interfaces that a virtual machine or a scale set makes for itself.
+  # An instance of a scale set can be changed on its own, and has them in two places.
   machine_ips   = "Microsoft.Compute/virtualMachines/networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]"
   scale_set_ips = "Microsoft.Compute/virtualMachineScaleSets/virtualMachineProfile.networkProfile.networkInterfaceConfigurations[*].ipConfigurations[*]"
 
+  instance_ips = [for profile in ["networkProfileConfiguration", "networkProfile"] :
+    "Microsoft.Compute/virtualMachineScaleSets/virtualMachines/${profile}.networkInterfaceConfigurations[*].ipConfigurations[*]"
+  ]
+
+  # The mode shows these rules every type of resource, so each must name its own.
   own_rules = [
     # The built-in policy can only audit.
     {
@@ -169,6 +210,25 @@ locals {
         { count = { field = local.scale_set_ips, where = { field = "${local.scale_set_ips}.publicIPAddressConfiguration", exists = true } }, greater = 0 },
       ]
     },
+    {
+      guardrail = "public_ip"
+      type      = "Microsoft.Compute/virtualMachineScaleSets/virtualMachines"
+      when = [
+        { anyOf = [for ips in local.instance_ips : { count = { field = ips, where = { field = "${ips}.publicIPAddressConfiguration", exists = true } }, greater = 0 }] },
+      ]
+    },
+    # The built-in policy lets every request through that says it recovers a deleted vault. Versions of
+    # the API before the setting existed could make a public vault without a word of it.
+    {
+      guardrail = "public_ip"
+      type      = "Microsoft.KeyVault/vaults"
+      when = [
+        { anyOf = [
+          { field = "Microsoft.KeyVault/vaults/publicNetworkAccess", notEquals = "Disabled" },
+          { value = "[requestContext().apiVersion]", less = "2021-06-01-preview" },
+        ] },
+      ]
+    },
     # The built-in policy skips accounts named cluster* or imageregistry* in groups named aro-*, and
     # a team can choose those names.
     {
@@ -176,6 +236,26 @@ locals {
       type      = "Microsoft.Storage/storageAccounts"
       when = [
         { not = { field = "Microsoft.Storage/storageAccounts/allowBlobPublicAccess", equals = "false" } },
+      ]
+    },
+    # Only when it is switched on through Azure Resource Manager. The storage data API is not seen.
+    {
+      guardrail = "public_storage"
+      type      = "Microsoft.Storage/storageAccounts/blobServices"
+      when = [
+        { field = "Microsoft.Storage/storageAccounts/blobServices/staticWebsite.enabled", equals = true },
+      ]
+    },
+    # Local users sign in to SFTP with a password or an SSH key. The provider reads an account without
+    # the first setting as one that has them.
+    {
+      guardrail = "identity_keys"
+      type      = "Microsoft.Storage/storageAccounts"
+      when = [
+        { anyOf = [
+          { field = "Microsoft.Storage/storageAccounts/isLocalUserEnabled", notEquals = false },
+          { field = "Microsoft.Storage/storageAccounts/isSftpEnabled", equals = true },
+        ] },
       ]
     },
   ]
@@ -202,7 +282,7 @@ resource "azurerm_policy_definition" "own" {
   management_group_id = var.boundary.place_id
   display_name        = "Cloud factory guardrails of ${var.boundary.id}"
   policy_type         = "Custom"
-  mode                = "Indexed"
+  mode                = "All" # Indexed leaves out types without tags or a location, such as blobServices
   policy_rule         = local.own_rule
 }
 
@@ -210,7 +290,7 @@ resource "azurerm_subscription_policy_assignment" "own" {
   count = length(local.own_conditions) > 0 ? 1 : 0
 
   name                 = "factory-own-rules"
-  display_name         = "Cloud factory, public_ip and public_storage: rules without a built-in policy"
+  display_name         = "Cloud factory, public_ip, public_storage and identity_keys: rules without a built-in policy"
   subscription_id      = local.subscription
   policy_definition_id = azurerm_policy_definition.own[0].id
   enforce              = true

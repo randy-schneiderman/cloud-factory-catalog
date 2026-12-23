@@ -136,6 +136,44 @@ run "supplied" {
   }
 }
 
+run "supplied_upper_case" {
+  state_key = "supplied_upper_case"
+
+  variables {
+    boundary = {
+      id          = "acme-orders-dev"
+      app         = "orders"
+      env         = "dev"
+      region      = "eastus"
+      place       = "workloads/nonprod"
+      place_id    = "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"
+      existing_id = "99999999-0000-0000-0000-00000000000A"
+      email       = null
+    }
+  }
+
+  assert {
+    condition     = output.cloud_id == "99999999-0000-0000-0000-00000000000A" && azurerm_management_group_subscription_association.this.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a" && alltrue([for assignment in concat(values(azurerm_subscription_policy_assignment.guardrail), azurerm_subscription_policy_assignment.own) : assignment.subscription_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
+    error_message = "Azure returns IDs in lower case, and another case would show as a change"
+  }
+}
+
+run "access_upper_case" {
+  state_key = "access_upper_case"
+
+  variables {
+    access = [
+      { group_id = "AAAAAAAA-0000-0000-0000-000000000001", role = "reader" },
+      { group_id = "aaaaaaaa-0000-0000-0000-000000000001", role = "reader" },
+    ]
+  }
+
+  assert {
+    condition     = keys(azurerm_role_assignment.access) == ["reader/aaaaaaaa-0000-0000-0000-000000000001"] && azurerm_role_assignment.access["reader/aaaaaaaa-0000-0000-0000-000000000001"].principal_id == "aaaaaaaa-0000-0000-0000-000000000001"
+    error_message = "one group written in two ways gets one grant, with the ID in lower case"
+  }
+}
+
 run "access" {
 
   assert {
@@ -169,6 +207,18 @@ run "audit" {
   assert {
     condition     = output.enforced_by.audit_logs == "cloud"
     error_message = "central logs are held by Azure"
+  }
+}
+
+run "audit_moved" {
+
+  variables {
+    log_destination = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs2"
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id == "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs2"
+    error_message = "a new destination must reach the setting that is there"
   }
 }
 

@@ -9,7 +9,10 @@ locals {
 }
 
 resource "azurerm_role_assignment" "access" {
-  for_each = { for grant in var.access : "${grant.role}/${grant.group_id}" => grant }
+  # Azure returns IDs in lower case, and another case would show as a change.
+  for_each = { for grant in distinct([for grant in var.access : merge(grant, { group_id = lower(grant.group_id) })]) :
+    "${grant.role}/${grant.group_id}" => grant
+  }
 
   scope                = local.subscription
   role_definition_name = local.roles[each.value.role]

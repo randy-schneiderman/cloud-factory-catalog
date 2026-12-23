@@ -40,7 +40,7 @@ run "accepted" {
   command = plan
 
   assert {
-    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 13
+    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 17
     error_message = "the set the other runs change must be accepted"
   }
 }
