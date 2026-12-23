@@ -6,7 +6,7 @@ api-postgres:
   settings:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "api"
     image:
@@ -66,7 +66,7 @@ vm-backup:
   settings:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "vm"
     size:
@@ -100,7 +100,7 @@ kubernetes-service:
   settings:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "cluster"
     namespace:
@@ -121,7 +121,7 @@ data-landing-zone:
   settings:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "data"
     archive_after_days:
@@ -138,7 +138,7 @@ private-ai-docs:
   settings:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "docs"
     image:
