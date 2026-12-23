@@ -166,15 +166,16 @@ def terraform_environment(online: bool) -> dict[str, str]:
     return env
 
 
-def run_terraform(cwd: Path, data_dir: Path, *args: str, online: bool = False):
+def run_terraform(cwd: Path, data_dir: Path, *args: str, online: bool = False, stdout=None):
     """Run one command. Unless `online`, its home is an empty folder, so it finds no login that a
-    cloud's own command line stored."""
+    cloud's own command line stored. What it prints goes to the file `stdout`, if given."""
     env = {**terraform_environment(online), "TF_DATA_DIR": str(data_dir)}
     with _SLOTS, tempfile.TemporaryDirectory() as empty:
         if not online:
             env["HOME"] = empty
-        return subprocess.run([terraform_binary(), *args], cwd=cwd, env=env,
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return subprocess.run([terraform_binary(), *args], cwd=cwd, env=env, text=True,
+                              stdin=subprocess.DEVNULL, stdout=stdout or subprocess.PIPE,
+                              stderr=subprocess.PIPE)
 
 
 def _problem(diagnostic: dict) -> str:
@@ -184,16 +185,20 @@ def _problem(diagnostic: dict) -> str:
     return f"{where}{diagnostic['summary']}" + (f": {detail}" if detail else "")
 
 
-def _raise_if_failed(done, diagnostics) -> None:
-    if done.returncode:
+def _raise_if_failed(returncode: int, diagnostics, said: list[str], stderr: str) -> None:
+    """Without an error to show, print what Terraform `said`, one line a message, and `stderr`.
+    Never the rest of its output, which may hold a plan or state with secrets in it."""
+    if returncode:
         problems = [_problem(entry) for entry in diagnostics if entry["severity"] == "error"]
-        raise TerraformError(problems or [(done.stdout + done.stderr).strip()])
+        text = "\n".join([*said, stderr]).strip()
+        raise TerraformError(problems or [text or f"terraform failed with exit code {returncode}"])
 
 
 def _messages(done) -> list[dict]:
     """The JSON lines a command printed. Raises TerraformError if it failed."""
     messages = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
-    _raise_if_failed(done, [m["diagnostic"] for m in messages if "diagnostic" in m])
+    _raise_if_failed(done.returncode, [m["diagnostic"] for m in messages if "diagnostic" in m],
+                     [m["@message"] for m in messages if "@message" in m], done.stderr)
     return messages
 
 
@@ -214,8 +219,95 @@ def _init(cwd: Path, data_dir: Path) -> None:
                                 online=True))
 
 
-def run_item(folder: Path) -> None:
-    """Check one item the way its author does: format, `init`, `validate` and its own tests."""
+@dataclass(frozen=True)
+class ItemRun:
+    """What running an item's own tests showed, as far as test_wiring reads it."""
+    # None unless asked for. By each run's name, the test file and the resources of each run of
+    # that name. A resource is `(values, sensitive, unknown)` by its address; the last two mirror
+    # the values, with True where one is sensitive, or not known at plan time.
+    runs: dict[str, list[tuple[str, dict]]] | None
+    modules: dict[str, str]  # the folder of every module call, by `name` or `outer.inner`
+
+
+_MODULE_BLOCK = re.compile(r'^[ \t]*module[ \t]+"?[\w-]+"?[ \t]*\{', re.MULTILINE)
+
+
+def _module_calls(data_dir: Path, folder: Path) -> dict[str, str]:
+    """From the list `terraform init` writes: each call's folder, relative to the item's."""
+    file = data_dir / "modules" / "modules.json"
+    if not file.is_file():
+        # Without the list, nothing would have to be checked.
+        for source in folder.glob("*.tf"):
+            text = re.sub(r"/\*.*?\*/", "", source.read_text(encoding="utf-8"), flags=re.DOTALL)
+            if _MODULE_BLOCK.search(text):
+                raise TerraformError([f"{file.name}: is missing, but {source.name} calls a "
+                                      "module; this Terraform may keep the list elsewhere"])
+        return {}
+    # `test.tests.<file>.<run>` is a module that a run of a test uses instead of the item.
+    return {module["Key"]: module["Dir"]
+            for module in json.loads(file.read_text(encoding="utf-8"))["Modules"]
+            if module["Key"] and not module["Key"].startswith("test.tests.")}
+
+
+def _resources(module: dict):
+    yield from module.get("resources", [])
+    for child in module.get("child_modules", []):
+        yield from _resources(child)
+
+
+def _shown(message: dict) -> dict:
+    """The resources of one plan or state, as ItemRun holds them."""
+    kind = message["type"].removeprefix("test_")
+    content = message[message["type"]]
+    version = content.get(f"{kind}_format_version")
+    # A key that another format renames would leave nothing to compare, or nothing to hide.
+    if not str(version).startswith("1."):
+        raise TerraformError([f"terraform test printed a {kind} of format {version}; only format "
+                              "1 is read here"])
+    try:
+        if kind == "state":
+            return {entry["address"]: (entry["values"], entry["sensitive_values"], {})
+                    for entry in _resources(content.get("root_module", {}))
+                    if "deposed_key" not in entry}
+        return {entry["address"]: (change["after"], change["after_sensitive"],
+                                   change["after_unknown"])
+                for entry in content.get("resource_changes", [])
+                if (change := entry["change"])["after"] is not None and "deposed" not in entry}
+    except KeyError as error:
+        raise TerraformError([f"terraform test printed a {kind} without {error.args[0]}, which "
+                              "is read here"]) from error
+
+
+def _read_test(lines):
+    """Read what `terraform test -json` printed, one line at a time: with `-verbose` each plan and
+    state comes with the whole schema of its providers, which would fill the memory. Returns how
+    many runs passed, the diagnostics, the messages and the runs."""
+    passed, diagnostics, said, found = 0, [], [], {}
+    for line in lines:
+        if not line.startswith("{"):
+            continue
+        message = json.loads(line)
+        kind = message.get("type")
+        key = (message.get("@testfile"), message.get("@testrun"))
+        if "diagnostic" in message:
+            diagnostics.append(message["diagnostic"])
+        if "@message" in message:
+            said.append(message["@message"])
+        if "test_summary" in message:
+            passed = message["test_summary"].get("passed", 0)
+        if kind == "test_run":
+            found.setdefault(key, {})
+        elif kind in ("test_plan", "test_state"):
+            found[key] = _shown(message)
+    runs = {}
+    for (file, run), resources in found.items():
+        runs.setdefault(run, []).append((file, resources))
+    return passed, diagnostics, said, runs
+
+
+def run_item(folder: Path, wiring: bool = False) -> ItemRun:
+    """Check one item the way its author does: format, `init`, `validate` and its own tests. With
+    `wiring`, also keep what each run planned or applied, which costs time and memory."""
     lock_file = folder / ".terraform.lock.hcl"
     with tempfile.TemporaryDirectory() as data:
         done = run_terraform(folder, Path(data), "fmt", "-check", "-recursive", "-no-color")
@@ -227,12 +319,21 @@ def run_item(folder: Path) -> None:
         try:
             _init(folder, Path(data))
             done = run_terraform(folder, Path(data), "validate", "-json")
-            _raise_if_failed(done, json.loads(done.stdout)["diagnostics"])
-            messages = _messages(run_terraform(folder, Path(data), "test", "-json"))
+            _raise_if_failed(done.returncode, json.loads(done.stdout)["diagnostics"], [],
+                             done.stderr)
+            modules = _module_calls(Path(data), folder)
+            output = Path(data) / "test.jsonl"
+            with open(output, "w", encoding="utf-8") as stdout:
+                done = run_terraform(folder, Path(data), "test", "-json",
+                                     *(["-verbose"] if wiring else []), stdout=stdout)
+            with open(output, encoding="utf-8") as lines:
+                passed, diagnostics, said, runs = _read_test(lines)
+            _raise_if_failed(done.returncode, diagnostics, said, done.stderr)
         finally:
             lock_file.unlink(missing_ok=True)
-    if not any(m.get("test_summary", {}).get("passed") for m in messages):
+    if not passed:
         raise TerraformError([f"{folder.name}: no test ran; add one to tests/*.tftest.hcl"])
+    return ItemRun(runs if wiring else None, modules)
 
 
 # ---- running a root ----

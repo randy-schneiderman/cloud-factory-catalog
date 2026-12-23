@@ -91,6 +91,255 @@ CLASHES = {
 }
 
 
+# Stand-ins for what test_wiring.py reads: two modules, and a solution that calls both and `names`.
+# Only Terraform's own `terraform_data`, so that no provider is needed.
+_WIRED = {
+    "aws/modules/names/main.tf": """\
+output "value" {
+  value = "acme"
+}
+""",
+    "aws/modules/queue/main.tf": """\
+resource "terraform_data" "this" {
+  count = 1
+  input = "queue"
+}
+""",
+    "aws/modules/store/main.tf": """\
+variable "size" {
+  type = string
+}
+
+variable "days" {
+  type = number
+}
+
+variable "password" {
+  type      = string
+  sensitive = true
+}
+
+resource "terraform_data" "this" {
+  input = {
+    size = var.size
+    days = var.days
+    none = {}
+    policy = jsonencode({
+      Version   = "2012-10-17"
+      Statement = [{ Effect = "Allow", Action = ["db:Read"], Resource = "*" }]
+    })
+  }
+}
+
+resource "terraform_data" "extra" {
+  count = 0
+}
+
+data "terraform_remote_state" "none" {
+  count   = 0
+  backend = "local"
+}
+
+resource "terraform_data" "secret" {
+  input = { user = "app", password = var.password }
+}
+
+resource "terraform_data" "whole" {
+  input = sensitive({ user = "app" })
+}
+
+resource "terraform_data" "later" {
+  input = { id = terraform_data.this.id, size = var.size }
+}
+""",
+    "aws/solutions/thing/main.tf": """\
+variable "size" {
+  type    = string
+  default = "small"
+}
+
+variable "days" {
+  type    = number
+  default = 7
+}
+
+module "names" {
+  source = "../../modules/names"
+}
+
+module "queue" {
+  source = "../../modules/queue"
+}
+
+module "store" {
+  source = "../../modules/store"
+
+  size     = var.size
+  days     = var.days
+  password = "hunter2"
+}
+""",
+    "aws/solutions/thing/tests/thing.tftest.hcl": """\
+run "wired" {
+  variables {
+    size = "large"
+    days = 14
+  }
+}
+
+# A state of its own: after an apply, a plan knows every ID.
+run "planned" {
+  command   = plan
+  state_key = "planned"
+}
+
+run "without_queue" {
+  state_key = "without_queue"
+
+  override_module {
+    target = module.queue
+  }
+}
+
+run "twice" {
+  command = plan
+}
+
+# The runs below cannot show that something is absent.
+run "nothing" {
+  state_key = "nothing"
+
+  override_module {
+    target = module.queue
+  }
+
+  override_module {
+    target = module.store
+  }
+}
+
+run "targeted" {
+  command   = plan
+  state_key = "targeted"
+
+  plan_options {
+    target = [module.queue]
+  }
+}
+
+run "refreshed" {
+  plan_options {
+    mode = refresh-only
+  }
+}
+""",
+    "aws/solutions/thing/tests/more.tftest.hcl": """\
+run "twice" {
+  command = plan
+}
+""",
+}
+
+
+# A solution that reaches `queue` through a wrapper of its own, which is no item.
+_NESTED = {
+    "aws/modules/queue/main.tf": _WIRED["aws/modules/queue/main.tf"],
+    "aws/solutions/nested/wrap/main.tf": """\
+module "inner" {
+  source = "../../../modules/queue"
+}
+
+resource "terraform_data" "plain" {
+  input = "plain"
+}
+
+resource "terraform_data" "spare" {
+  count = 0
+}
+""",
+    "aws/solutions/nested/main.tf": """\
+variable "off" {
+  type    = bool
+  default = false
+}
+
+module "outer" {
+  source   = "./wrap"
+  for_each = toset(["a"])
+}
+
+module "off" {
+  source = "../../modules/queue"
+  count  = var.off ? 1 : 0
+}
+
+# So that a run shows something even when it overrides a whole module.
+resource "terraform_data" "root" {
+  input = "root"
+}
+""",
+    "aws/solutions/nested/tests/nested.tftest.hcl": """\
+run "wired" {}
+
+run "enabled" {
+  state_key = "enabled"
+
+  variables {
+    off = true
+  }
+}
+
+run "no_inner" {
+  state_key = "no_inner"
+
+  override_module {
+    target = module.outer.module.inner
+  }
+}
+
+run "no_off" {
+  state_key = "no_off"
+
+  override_module {
+    target = module.off
+  }
+
+  variables {
+    off = true
+  }
+}
+""",
+    # An override at the top of a file holds for each of its runs.
+    "aws/solutions/nested/tests/bare.tftest.hcl": """\
+override_module {
+  target = module.outer
+}
+
+run "bare" {
+  state_key = "bare"
+}
+""",
+}
+
+
+def _write(catalog: Path, files: dict[str, str]) -> None:
+    for path, text in files.items():
+        (catalog / path).parent.mkdir(parents=True, exist_ok=True)
+        (catalog / path).write_text(text)
+
+
+def write_wired(catalog: Path) -> Path:
+    """`aws/solutions/thing` and the modules it calls, in HCL. There is no wiring.yaml yet."""
+    _write(catalog, _WIRED)
+    return catalog / "aws" / "solutions" / "thing"
+
+
+def write_nested(catalog: Path) -> Path:
+    """`aws/solutions/nested`, in HCL. There is no wiring.yaml yet."""
+    _write(catalog, _NESTED)
+    return catalog / "aws" / "solutions" / "nested"
+
+
 def write_item(catalog: Path, path: str, inputs, outputs: dict, *, settings: dict | None = None,
                required=(), example: dict | None = None, **terraform) -> None:
     """Write one item: `item.yaml`, `main.tf.json` and, if given, `tests/example.yaml`."""
