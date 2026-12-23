@@ -1,0 +1,68 @@
+# Every resource and module call: one more grant, trust or key would widen what a
+# team can do.
+resources:
+  - google_project_iam_custom_role.billing_reader
+  - google_project_iam_member.access
+  - google_logging_project_sink.audit
+  - google_storage_bucket_iam_member.audit_writer
+  - google_org_policy_policy.guardrail
+  - google_project.this
+  - google_project_service.this
+  - google_project_default_service_accounts.this
+  - google_workload_identity_service_agent.cloud_run
+  - time_sleep.service_agents
+  - google_project_iam_member.cloud_run_agent
+  - google_compute_shared_vpc_service_project.this
+  - google_compute_subnetwork_iam_member.service_agent
+  - google_project_iam_member.gke_host_agent
+  - google_project_iam_member.cloud_run_network_viewer
+  - terraform_data.applied
+# A plan that would destroy the project stops before anything changes.
+prevent_destroy: [google_project.this]
+# The new grant has the same identity as the old one, so replacing it first would leave none.
+no_create_before_destroy: [google_storage_bucket_iam_member.audit_writer]
+depends_on:
+  # The guardrails are in place before the APIs, and so before anything can be made.
+  google_project_service.this: [google_org_policy_policy.guardrail]
+  google_workload_identity_service_agent.cloud_run: [google_project_service.this]
+  # Google refuses a grant to a service agent that does not exist yet.
+  time_sleep.service_agents:
+    - google_project_service.this
+    - google_workload_identity_service_agent.cloud_run
+  google_project_default_service_accounts.this: [time_sleep.service_agents]
+  google_project_iam_member.cloud_run_agent: [time_sleep.service_agents]
+  google_compute_shared_vpc_service_project.this: [time_sleep.service_agents]
+  google_compute_subnetwork_iam_member.service_agent: [time_sleep.service_agents]
+  google_project_iam_member.gke_host_agent: [time_sleep.service_agents]
+  google_project_iam_member.cloud_run_network_viewer: [time_sleep.service_agents]
+  # cloud_id and enforced_by move on only after all of these.
+  terraform_data.applied:
+    - google_org_policy_policy.guardrail
+    - google_logging_project_sink.audit
+    - google_storage_bucket_iam_member.audit_writer
+    - google_project_default_service_accounts.this
+# What the audit logs' grant rests on is known from the inputs. Only Google knows the writer.
+reads_only:
+  google_storage_bucket_iam_member.audit_writer:
+    google_logging_project_sink.audit: [writer_identity]
+refusals:
+  - set: {guardrails: {"allowed_regions": ["us-east1"], "public_ip": "Denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: [public_ip, denied or allowed]
+  - set: {guardrails: {"allowed_regions": ["us"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: [allowed_regions, not a region]
+  - set: {guardrails: {"allowed_regions": ["us-east1"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "none", "required_tags": ["app"]}}
+    says: [audit_logs, central or local]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "us-east1", "place": "workloads/nonprod", "place_id": "folders/3", "existing_id": "x"}}
+    says: [existing_id, azure only]
+  - set: {boundary: {"id": "Acme", "app": "orders", "env": "dev", "region": "us-east1", "place": "workloads/nonprod", "place_id": "folders/3"}}
+    says: [project ID]
+  - set: {access: [{"group_id": "a@acme.example", "role": "admin"}]}
+    says: [reader, auditor or billing_reader]
+  - set: {access: [{"group_id": "group:a@acme.example", "role": "reader"}]}
+    says: [email, without a prefix]
+  - set: {log_destination: null}
+    says: [log_destination must be set]
+  - set: {network: {"id": "projects/acme-network/global/networks/shared-dev", "subnets": ["projects/other/regions/us-east1/subnetworks/a"]}}
+    says: [subnetworks, in the project of network.id]
+  - set: {network: {"id": "projects/acme-network/global/networks/shared-dev", "subnets": []}}
+    says: [network.subnets is empty]

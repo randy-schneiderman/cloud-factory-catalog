@@ -117,6 +117,29 @@ resource "google_project_iam_custom_role" "model_user" {
   depends_on = [google_project_service.this]
 }
 
+# For the deploy identity itself: Google lists each Private Service Connect endpoint in Service
+# Directory, as whoever makes the endpoint. Not among grantable_roles.
+resource "google_project_iam_custom_role" "endpoint_user" {
+  project     = local.project
+  role_id     = "factoryEndpointUser"
+  title       = "Factory endpoint user"
+  description = "Lists Private Service Connect endpoints in Service Directory, and nothing else."
+  permissions = [
+    "servicedirectory.namespaces.create",
+    "servicedirectory.namespaces.delete",
+    "servicedirectory.services.create",
+    "servicedirectory.services.delete",
+  ]
+
+  depends_on = [google_project_service.this]
+}
+
+resource "google_project_iam_member" "endpoints" {
+  project = local.project
+  role    = google_project_iam_custom_role.endpoint_user.name
+  member  = local.deploy_member
+}
+
 resource "google_project_iam_member" "storage" {
   project = local.project
   role    = "roles/storage.admin"

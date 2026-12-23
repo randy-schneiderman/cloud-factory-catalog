@@ -22,6 +22,11 @@ override_resource {
   values = { name = "projects/987654321098/locations/global/workloadIdentityPools/github/providers/github" }
 }
 
+override_resource {
+  target = google_project_iam_custom_role.endpoint_user
+  values = { name = "projects/acme-orders-dev/roles/factoryEndpointUser" }
+}
+
 variables {
   boundary = {
     id       = "acme-orders-dev"
@@ -226,7 +231,7 @@ run "roles" {
   }
 
   assert {
-    condition = alltrue([for grant in concat(values(google_project_iam_member.deploy), [google_project_iam_member.storage, google_project_iam_member.grants]) :
+    condition = alltrue([for grant in concat(values(google_project_iam_member.deploy), [google_project_iam_member.endpoints, google_project_iam_member.storage, google_project_iam_member.grants]) :
     grant.project == "acme-orders-dev" && grant.member == "serviceAccount:factory-deploy@acme-orders-dev.iam.gserviceaccount.com"])
     error_message = "every role is on the boundary's project, for the deploy identity"
   }
@@ -261,6 +266,26 @@ run "model_role" {
       google_project_iam_custom_role.model_user.permissions == toset(["aiplatform.endpoints.predict"]) &&
     google_project_iam_custom_role.model_user.stage != "DISABLED")
     error_message = "the role may call models, and nothing else"
+  }
+}
+
+# The deploy identity's own. The run grants shows that it can't pass it on.
+run "endpoint_role" {
+  assert {
+    condition = (google_project_iam_custom_role.endpoint_user.project == "acme-orders-dev" &&
+      google_project_iam_custom_role.endpoint_user.role_id == "factoryEndpointUser" &&
+      google_project_iam_custom_role.endpoint_user.permissions == toset([
+        "servicedirectory.namespaces.create", "servicedirectory.namespaces.delete",
+        "servicedirectory.services.create", "servicedirectory.services.delete",
+      ]) &&
+    google_project_iam_custom_role.endpoint_user.stage != "DISABLED")
+    error_message = "the role may list endpoints in Service Directory and take them off again, and nothing else"
+  }
+
+  assert {
+    condition = (google_project_iam_member.endpoints.role == "projects/acme-orders-dev/roles/factoryEndpointUser" &&
+    length(google_project_iam_member.endpoints.condition) == 0)
+    error_message = "the deploy identity must hold the role"
   }
 }
 
@@ -347,6 +372,7 @@ run "deletion" {
       google_storage_bucket.state.deletion_policy, google_service_account.deploy.deletion_policy,
       google_iam_workload_identity_pool.github.deletion_policy, google_iam_workload_identity_pool_provider.github.deletion_policy,
       google_iam_deny_policy.deploy.deletion_policy, google_project_iam_custom_role.model_user.deletion_policy,
+      google_project_iam_custom_role.endpoint_user.deletion_policy,
     ] : policy != "ABANDON"])
     error_message = "nothing may stay behind unmanaged"
   }

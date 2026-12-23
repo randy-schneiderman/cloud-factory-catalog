@@ -1,0 +1,2 @@
+# In a new project a bucket can be made only once the API is on.
+depends_on: {google_storage_bucket.this: [google_project_service.this]}

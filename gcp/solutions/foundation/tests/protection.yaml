@@ -1,0 +1,37 @@
+# Every resource and module call: one more grant, trust or key would widen what a
+# team can do.
+resources:
+  - google_folder.level1
+  - google_folder.level2
+  - google_folder.level3
+  - google_folder.level4
+  - google_folder.level5
+  - google_org_policy_policy.this
+# A place removed or renamed stops the plan before any policy is deleted.
+prevent_destroy:
+  - google_folder.level1
+  - google_folder.level2
+  - google_folder.level3
+  - google_folder.level4
+  - google_folder.level5
+refusals:
+  - set: {starting_point: "fresh"}
+    says: ["new or existing"]
+  - set: {hierarchy: ["a/b/c/d/e/f"]}
+    says: ["at most five levels", "a/b/c/d/e/f"]
+  - set: {hierarchy: ["-x"]}
+    says: ["names a folder", "-x"]
+  - set: {policies: [{"name": "lost", "place": "nowhere", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\", \"spec\": {\"rules\": [{\"enforce\": true}]}}"}]}
+    says: ["lost", "nowhere", "not in hierarchy"]
+  - set: {policies: [{"name": "broken", "place": "platform", "document": "not json"}]}
+    says: ["broken", "policies/<constraint>"]
+  - set: {policies: [{"name": "extra", "place": "platform", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\", \"spec\": {\"rules\": [{\"enforce\": true}]}, \"etag\": \"x\"}"}]}
+    says: ["extra", "etag is not a field", "Nothing is dropped"]
+  - set: {policies: [{"name": "empty", "place": "platform", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\"}"}]}
+    says: ["empty", "neither spec nor dryRunSpec"]
+  - set: {policies: [{"name": "twice", "place": "platform", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\", \"spec\": {}, \"spec\": {}}"}]}
+    says: ["twice", "names a field twice"]
+  - set: {policies: [{"name": "one", "place": "platform", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\", \"spec\": {\"rules\": [{\"enforce\": true}]}}"}, {"name": "two", "place": "platform", "document": "{\"name\": \"policies/compute.disableSerialPortAccess\", \"spec\": {\"rules\": [{\"enforce\": true}]}}"}]}
+    says: ["one and two", "same constraint"]
+  - set: {starting_point: "existing", org: {"root_id": "organizations/1", "billing_id": "1", "parent_id": "organizations/1"}}
+    says: ["org.parent_id must be"]

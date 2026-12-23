@@ -1,0 +1,72 @@
+# Every resource and module call: one more grant, trust or key would widen what a
+# team can do.
+resources:
+  - google_project_iam_custom_role.endpoint_user
+  - google_project_iam_member.endpoints
+  - google_service_account.deploy
+  - google_iam_workload_identity_pool.github
+  - google_iam_workload_identity_pool_provider.github
+  - google_service_account_iam_member.trust
+  - google_project_service.this
+  - terraform_data.applied
+  - google_project_iam_member.deploy
+  - google_project_iam_custom_role.model_user
+  - google_project_iam_member.storage
+  - google_project_iam_member.grants
+  - google_iam_deny_policy.deploy
+  - google_compute_subnetwork_iam_member.deploy
+  - google_storage_bucket.state
+  - google_storage_bucket_iam_member.state
+prevent_destroy: [google_storage_bucket.state]
+# Nothing is replaced before the old one is gone: a grant made again is the same grant.
+no_create_before_destroy:
+  - google_project_iam_custom_role.endpoint_user
+  - google_project_iam_member.endpoints
+  - google_service_account.deploy
+  - google_iam_workload_identity_pool.github
+  - google_iam_workload_identity_pool_provider.github
+  - google_service_account_iam_member.trust
+  - google_project_service.this
+  - terraform_data.applied
+  - google_project_iam_member.deploy
+  - google_project_iam_custom_role.model_user
+  - google_project_iam_member.storage
+  - google_project_iam_member.grants
+  - google_iam_deny_policy.deploy
+  - google_compute_subnetwork_iam_member.deploy
+  - google_storage_bucket.state
+  - google_storage_bucket_iam_member.state
+depends_on:
+  # Nobody can act as the deploy identity before its limits are in place.
+  google_service_account_iam_member.trust:
+    - google_iam_deny_policy.deploy
+    - google_project_iam_custom_role.model_user
+    - google_project_iam_custom_role.endpoint_user
+    - google_iam_workload_identity_pool_provider.github
+  # The outputs move on only after all of these.
+  terraform_data.applied:
+    - google_storage_bucket.state
+    - google_storage_bucket_iam_member.state
+    - google_service_account_iam_member.trust
+    - google_iam_workload_identity_pool_provider.github
+    - google_iam_deny_policy.deploy
+    - google_project_iam_custom_role.model_user
+    - google_project_iam_custom_role.endpoint_user
+    - google_project_iam_member.deploy
+    - google_project_iam_member.endpoints
+    - google_project_iam_member.storage
+    - google_project_iam_member.grants
+    - google_compute_subnetwork_iam_member.deploy
+refusals:
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "us-east1", "place": "workloads/nonprod", "cloud_id": "Acme"}}
+    says: ["boundary.cloud_id", "project ID"]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "us", "place": "workloads/nonprod", "cloud_id": "acme-orders-dev"}}
+    says: ["boundary.region", "such as us-east1"]
+  - set: {deploy_subject: "repo:acme/orders:environment:dev"}
+    says: ["nothing left open"]
+  - set: {deploy_subject: "repo:acme@1/orders@2:environment:prod:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"}
+    says: ["boundary's own environment"]
+  - set: {network: {"id": "projects/acme-network/global/networks/shared-dev", "subnets": ["projects/other/regions/us-east1/subnetworks/a"]}}
+    says: ["in the project of network.id"]
+  - set: {state_bucket: "a\") || true || (\""}
+    says: ["state_bucket must be a bucket name"]

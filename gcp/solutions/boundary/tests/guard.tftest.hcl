@@ -168,6 +168,34 @@ run "model_role_missing" {
   }
 }
 
+run "endpoint_role_missing" {
+  state_key = "endpoint_role_missing"
+
+  override_resource {
+    target = google_project_iam_custom_role.endpoint_user
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
+  }
+}
+
+run "endpoint_grant_missing" {
+  state_key = "endpoint_grant_missing"
+
+  override_resource {
+    target = google_project_iam_member.endpoints
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
+  }
+}
+
 run "subnet_grant_missing" {
   state_key = "subnet_grant_missing"
 

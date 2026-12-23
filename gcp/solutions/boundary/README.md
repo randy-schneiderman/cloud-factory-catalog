@@ -41,7 +41,8 @@ GitHub, made for this provider, whose subject equals `deploy_subject`. No key is
 
 The full subject is longer than the 127 bytes Google allows, so the provider's condition checks it.
 Google itself sees `<repository ID>:<environment>`, and only that principal may act as the service
-account `factory-deploy`. This last grant is made after the deny policy and the role for models.
+account `factory-deploy`. This last grant is made after the deny policy and the two custom
+roles.
 
 ## What the deploy identity may do
 
@@ -49,6 +50,12 @@ These roles on the project: `artifactregistry.admin`, `backupdr.admin`,
 `bigquery.admin`, `cloudsql.admin`, `compute.instanceAdmin.v1`, `compute.loadBalancerAdmin`,
 `container.admin`, `iam.serviceAccountCreator`, `iam.serviceAccountDeleter`,
 `iam.serviceAccountUser`, `run.admin` and `serviceusage.serviceUsageAdmin`.
+
+It also holds a custom role made here, `factoryEndpointUser`, for Private Service Connect endpoints.
+Google lists each endpoint in Service Directory, as whoever makes the endpoint. The role holds
+`servicedirectory.namespaces.create` and `.delete`, `servicedirectory.services.create` and `.delete`,
+and nothing else, and the deploy identity can't grant it to anyone. The Service Directory API must be
+on too: the item that makes the endpoint turns it on, as `gcp/postgres` does, not this module.
 
 Two more have a condition:
 
@@ -77,7 +84,7 @@ The deny policy `factory-deploy` holds for this one service account. A denial wi
 |---|---|
 | who may use a service account; changing or disabling one; making keys | no |
 | workload identity pools and their providers | no |
-| changing or deleting custom roles, such as `factoryBillingReader` | no |
+| changing or deleting custom roles, such as `factoryBillingReader` and the two made here | no |
 | log sinks | no |
 | organization policies | no |
 | turning APIs off | yes, `serviceUsageAdmin` |
@@ -123,9 +130,6 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   one unofficial report, Google's service agent reads that file, not the caller. Then an app with
   `factoryModelUser` could read private buckets it has no access to, the state bucket included. A
   call that writes its output to a bucket may have the same flaw.
-- **Make a lasting key where `identity_keys` is `allowed`.** `storage.admin` can make HMAC keys for any
-  service account of the project, `factory-deploy` included. Such a key reaches the state objects
-  from anywhere, without GitHub. Where the guardrail is `denied`, Google refuses those keys.
 - **Give the nine roles to anyone**, outsiders too: the condition checks the role, not who gets it.
   `storage.objectViewer` on the project includes the state. The organization policy
   `iam.allowedPolicyMemberDomains` limits who can be given access.
@@ -159,7 +163,12 @@ The tests use a simulated provider. Known from documentation, secondary sources 
   checks which roles are being granted. If it does not, granting it fails.
 - That `aiplatform.endpoints.predict` is enough to call a model, and what a call that names a bucket
   can read and write.
+- That the four permissions of `factoryEndpointUser` are what an endpoint needs, and that Google
+  accepts them in a custom role.
 - What Google's roles hold. It can change them at any time.
+- That `storage.admin` can make HMAC keys for any service account of the project, `factory-deploy`
+  included. Where `identity_keys` is `allowed`, such a key would reach the state objects from
+  anywhere, without GitHub. Where it is `denied`, Google refuses those keys.
 - Both conditions, on `storage.admin` and `projectIamAdmin`, and that creating and listing buckets
   still works under the first.
 - GitHub's subject format, and the sign-in as a whole.
