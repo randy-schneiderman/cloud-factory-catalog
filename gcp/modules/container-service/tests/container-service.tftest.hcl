@@ -30,12 +30,63 @@ run "private" {
   }
 }
 
-# This module grants nobody anything. Turning the check off would let everyone in, as allUsers does.
-run "callers" {
+# Turning the check off would let everyone in, as allUsers does.
+run "no_callers" {
+  assert {
+    condition     = length(google_cloud_run_v2_service_iam_member.caller) == 0
+    error_message = "unless callers are named, nobody may be let in"
+  }
+
   assert {
     condition     = google_cloud_run_v2_service.this.invoker_iam_disabled == false
     error_message = "callers must sign in"
   }
+}
+
+run "callers" {
+  variables {
+    callers = ["serviceAccount:web@acme-shop-dev.iam.gserviceaccount.com", "group:orders@acme.example"]
+  }
+
+  assert {
+    condition     = toset([for grant in google_cloud_run_v2_service_iam_member.caller : grant.member]) == toset(["serviceAccount:web@acme-shop-dev.iam.gserviceaccount.com", "group:orders@acme.example"])
+    error_message = "exactly the callers named must be let in"
+  }
+
+  assert {
+    condition     = alltrue([for grant in google_cloud_run_v2_service_iam_member.caller : grant.role == "roles/run.invoker" && grant.name == "acme-orders-dev-api" && grant.location == "us-east1" && grant.project == "acme-orders-dev"])
+    error_message = "a caller may call this one service, and nothing else"
+  }
+}
+
+run "refuses_all_users" {
+  command = plan
+
+  variables {
+    callers = ["group:orders@acme.example", "allUsers"]
+  }
+
+  expect_failures = [var.callers]
+}
+
+run "refuses_all_authenticated_users" {
+  command = plan
+
+  variables {
+    callers = ["allAuthenticatedUsers"]
+  }
+
+  expect_failures = [var.callers]
+}
+
+run "refuses_a_domain" {
+  command = plan
+
+  variables {
+    callers = ["domain:acme.example"]
+  }
+
+  expect_failures = [var.callers]
 }
 
 run "service" {
@@ -45,8 +96,8 @@ run "service" {
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.this.deletion_protection == true
-    error_message = "deletion protection must be on"
+    condition     = google_cloud_run_v2_service.this.deletion_protection == false
+    error_message = "with deletion protection, a service whose first start failed could never be replaced"
   }
 
   assert {

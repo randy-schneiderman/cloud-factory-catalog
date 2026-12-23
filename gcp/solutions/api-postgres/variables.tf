@@ -110,3 +110,15 @@ variable "subnet" {
     error_message = "subnet must be one of the network's subnets in the boundary's region: ${join(", ", [for subnet in try(var.context.network.subnets, []) : split("/", subnet)[5] if split("/", subnet)[3] == var.context.boundary.region])}."
   }
 }
+
+# Never allUsers, allAuthenticatedUsers or a whole domain: the API is for callers someone named.
+variable "callers" {
+  description = "Who may call this service, as IAM members. Nobody but the deploy identity by default."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for caller in var.callers : can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$", caller))])
+    error_message = "Each of callers must be serviceAccount:, group: or user: and an email, in lower case. allUsers, allAuthenticatedUsers and domain: are never allowed. Refused: ${join(", ", [for caller in var.callers : caller if !can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$", caller))])}."
+  }
+}

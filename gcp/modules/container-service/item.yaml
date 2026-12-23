@@ -2,10 +2,10 @@ schema: catalog-item/v1
 item: gcp/container-service
 tier: module
 version: 0.1.0
-fits: A container on Cloud Run that only the company network can reach, and only signed-in callers may use
+fits: A container on Cloud Run that only the company network can reach, that lets in only the callers named
 needs_network: true
 uses: []
-outputs: [url]
+outputs: [url, built]
 settings:
   type: object
   additionalProperties: false
@@ -25,4 +25,9 @@ settings:
       default: {}
     service_account: {type: string, pattern: "@.+[.]iam[.]gserviceaccount[.]com$", description: "gcp only: email of the service account the app runs as"}
     subnet_id: {type: string, pattern: "^projects/[^/]+/regions/[^/]+/subnetworks/[^/]+$", description: "gcp only: subnet that all traffic leaves through"}
+    callers:
+      type: array
+      items: {type: string, pattern: "^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$"}
+      default: []
+      description: "gcp only: who may call the service, as serviceAccount:, group: or user: and an email in lower case. By default nobody but the deploy identity."
   required: [name, image, port, health_path, size, service_account, subnet_id]

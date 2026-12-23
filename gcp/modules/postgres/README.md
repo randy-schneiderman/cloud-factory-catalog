@@ -13,7 +13,8 @@ A PostgreSQL 17 database on Cloud SQL, with an address in the company's subnet a
 | `subnet_id` | the subnet that holds the address |
 | `extensions` | extensions the app will create: `pg_trgm`, `vector`. This checks the names only. The app runs `CREATE EXTENSION` itself, since Terraform does not sign in to the database |
 
-Outputs: `host` (the address; the port is 5432), `database` (`app`) and `user`.
+Outputs: `host` (the address; the port is 5432), `database` (`app`), `user`, and `built`, what the
+database was made with, for the tests of a solution.
 
 - **No public address.** Private Service Connect: an endpoint, which is an internal address and a
   forwarding rule, in the company's subnet. Only this project may make one. It makes no DNS zone.
@@ -58,8 +59,11 @@ Two protections are on, and no setting turns them off:
 | `deletion_protection` | Terraform: a plan that removes or replaces the instance fails when applied |
 | `settings.deletion_protection_enabled` | everyone, in the console, `gcloud` and the API |
 
-So taking the item out of the app spec is not enough: the pipeline stops at the instance. A team
-asks the platform team, and someone with the right to do so:
+So taking the item out of the app spec is not enough. **The pipeline then deletes the app and the
+database's address, and stops at the database.** The data is safe, but the app is down: put the item
+back and run the pipeline again, which makes both anew, perhaps with another address.
+
+A team asks the platform team, and someone with the right to do so:
 
 1. Turns off the second and deletes the instance:
 
@@ -73,24 +77,22 @@ asks the platform team, and someone with the right to do so:
 A last backup is asked for and kept for 30 days. Check that it is there before you count on it. For
 up to a week Google may refuse a new instance of the same name: use another `name`.
 
-Terraform never drops the database or its user on their own: once the app has tables PostgreSQL
-would refuse. If the module gets another `client`, the old one stays a user of the database, though
-it loses the right to sign in.
+Terraform never drops the database or its user on their own (`deletion_policy = "PREVENT"`). It
+would do so before it reaches the instance and its protection. So the module can't be given another
+`client` either: the apply fails.
 
 ## Rights the endpoint needs
 
-The deploy identity has `roles/compute.loadBalancerAdmin` on the project and
-`roles/compute.networkUser` on the subnet. By Google's documentation, as search results quote it,
-that is **not enough** for the endpoint:
+No `roles/compute.networkAdmin`. The deploy identity needs, by Google's documentation as search
+results quote it:
 
-| Permission | Where | Why |
-|---|---|---|
-| `servicedirectory.namespaces.create`, `servicedirectory.namespaces.delete`, `servicedirectory.services.create`, `servicedirectory.services.delete` | this project | Google lists each endpoint in Service Directory, as the caller. The first in a region also makes the namespace `goog-psc-default` |
-| `compute.networks.use` | the network's host project | the endpoint names the network. A grant on a subnet may not cover that |
-
-A custom role with just these permissions is enough. `roles/compute.networkAdmin` is not needed.
-Until `gcp/boundary` or the network team grants them, expect the apply to stop at the forwarding
-rule, with an error that names the missing permission.
+- `roles/compute.loadBalancerAdmin` on the project, for the address and the forwarding rule
+- `roles/compute.networkUser` on the subnet
+- `servicedirectory.namespaces.create`, `servicedirectory.namespaces.delete`,
+  `servicedirectory.services.create` and `servicedirectory.services.delete` on the project. Google
+  lists each endpoint in Service Directory, as the caller, and makes the namespace
+  `goog-psc-default` for the first in a region. `gcp/boundary` has to grant these four; without them
+  the apply stops at the forwarding rule
 
 ## Not proven live
 
@@ -98,7 +100,12 @@ The tests use a simulated provider. A plan with the real one accepts the setting
 stand-in for Google's API it creates the endpoint and changes its labels. Known from documentation,
 secondary sources or memory only:
 
-- The two missing rights above.
+- **That use of the subnet is enough to make the endpoint.** Google also lists `compute.networks.use`
+  on the network's host project. The deploy identity does not get it: `networkUser` on the subnet
+  probably covers it. Check this first in a live project. If it does not, the apply stops at the
+  forwarding rule, with an error that names the permission.
+- The four Service Directory rights above.
+- That once the instance is deleted by hand, Terraform sees that its database and user are gone too.
 - That Cloud SQL accepts an endpoint made by this project in another project's network when only
   this project is on its list.
 - Signing in with a token over a direct connection, the token's scope, and what the certificate names.

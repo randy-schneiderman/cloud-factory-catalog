@@ -114,8 +114,8 @@ run "instance" {
   }
 
   assert {
-    condition     = google_sql_database.this.deletion_policy == "ABANDON" && google_sql_user.this.deletion_policy == "ABANDON"
-    error_message = "the database and its user go with the instance, never on their own"
+    condition     = google_sql_database.this.deletion_policy == "PREVENT" && google_sql_user.this.deletion_policy == "PREVENT"
+    error_message = "the database and its user go with the instance, never on their own: Terraform would drop them before the instance refuses"
   }
 
   assert {

@@ -20,3 +20,14 @@ output "user" {
   description = "Database user of the service account."
   value       = google_sql_user.this.name
 }
+
+output "built" {
+  description = "What the database was made with, so that the tests of a solution see that each setting arrives."
+  value = {
+    availability_type = google_sql_database_instance.this.settings[0].availability_type
+    name              = google_sql_database_instance.this.name
+    retained_backups  = google_sql_database_instance.this.settings[0].backup_configuration[0].backup_retention_settings[0].retained_backups
+    subnet_id         = google_compute_address.this.subnetwork
+    tier              = google_sql_database_instance.this.settings[0].tier
+  }
+}

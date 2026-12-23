@@ -43,4 +43,5 @@ module "service" {
   variables       = local.environment
   service_account = module.identity.email
   subnet_id       = local.subnet_id
+  callers         = var.callers
 }

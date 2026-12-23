@@ -78,3 +78,15 @@ variable "subnet_id" {
     error_message = "subnet_id must be projects/<host project>/regions/<region>/subnetworks/<name>."
   }
 }
+
+# Never allUsers, allAuthenticatedUsers or a whole domain: the API is for callers someone named.
+variable "callers" {
+  description = "Who may call this service, as IAM members. Nobody but the deploy identity by default."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for caller in var.callers : can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$", caller))])
+    error_message = "Each of callers must be serviceAccount:, group: or user: and an email, in lower case. allUsers, allAuthenticatedUsers and domain: are never allowed. Refused: ${join(", ", [for caller in var.callers : caller if !can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$", caller))])}."
+  }
+}

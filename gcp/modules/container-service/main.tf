@@ -29,10 +29,12 @@ resource "google_cloud_run_v2_service" "this" {
   location = var.context.boundary.region
 
   # Both hold whatever the public_ip guardrail says: only the company network reaches the service,
-  # and only a caller with roles/run.invoker gets an answer. Nothing here grants that role.
+  # and only a caller with roles/run.invoker gets an answer.
   ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   invoker_iam_disabled = false
-  deletion_protection  = true
+  # The service holds no data. With protection on, one whose very first start failed, say on a wrong
+  # image, could never be repaired: Terraform wants to replace it, and the protection refuses.
+  deletion_protection = false
 
   template {
     service_account = var.service_account
@@ -92,4 +94,14 @@ resource "google_cloud_run_v2_service" "this" {
   }
 
   depends_on = [google_project_service.this]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "caller" {
+  for_each = toset(var.callers)
+
+  project  = local.project
+  location = google_cloud_run_v2_service.this.location
+  name     = google_cloud_run_v2_service.this.name
+  role     = "roles/run.invoker"
+  member   = each.value
 }

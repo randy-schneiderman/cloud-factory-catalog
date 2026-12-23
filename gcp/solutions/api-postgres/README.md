@@ -14,6 +14,7 @@ company network only.
 | `backup_days` | how long backups are kept, 7 to 35 | 7 |
 | `high_availability` | a standby database in another zone | `false` |
 | `subnet` | gcp only: name of the subnet to use | the first in the boundary's region |
+| `callers` | gcp only: who may call the API | `[]`: nobody but the deploy identity |
 
 | Output | Meaning |
 |---|---|
@@ -52,8 +53,18 @@ Built from [`container-service`](../../modules/container-service/README.md),
 Callers must be on the company network **and** sign in with a Google identity that has
 `roles/run.invoker` on the service. Each request carries an ID token made for `url`.
 
-**In 0.1.0 nobody is given that role**, and no setting does it. Until someone grants it on the
-service, only the deploy identity can call it. Never grant it to `allUsers`.
+**By default nobody but the deploy identity can call it yet.** To let someone in, add them to
+`callers` in the app spec and run the pipeline:
+
+```yaml
+callers:
+  - serviceAccount:web@acme-shop-dev.iam.gserviceaccount.com
+  - group:orders@acme.example
+```
+
+Each is `serviceAccount:`, `group:` or `user:` and an email, in lower case. They get
+`roles/run.invoker` on this one service. `allUsers`, `allAuthenticatedUsers`, `domain:` and anything
+else are refused.
 
 The network must also lead to `url`: its `run.app` name has to resolve to a private way to Google's
 APIs, which the network team sets up.
@@ -62,18 +73,15 @@ APIs, which the network team sets up.
 
 - The network needs a subnet in the boundary's region, with free addresses for the app's instances
   and one for the database.
-- The deploy identity needs two more rights for the database's address. See
+- The deploy identity needs some rights for the database's address. See
   [Rights the endpoint needs](../../modules/postgres/README.md#rights-the-endpoint-needs).
-- If the first start of the app fails, the service has to be deleted by hand before the pipeline
-  can go on. See [Deletion protection](../../modules/container-service/README.md#deletion-protection).
 
 ## Removing it
 
-The service and the database are protected, so taking the item out of the app spec does not delete
-them: the pipeline stops there. Ask the platform team. They delete both, as described for
-[the database](../../modules/postgres/README.md#removing-a-database-on-purpose) and
-[the service](../../modules/container-service/README.md#deletion-protection). Then take the item out
-of the app spec.
+The database is protected, so taking the item out of the app spec does not finish: the pipeline
+deletes the app and the database's address, and stops at the database, with the data safe. Ask the
+platform team first. They delete the database, as described
+[there](../../modules/postgres/README.md#removing-a-database-on-purpose); then take the item out.
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from
 documentation or memory only.

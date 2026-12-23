@@ -85,12 +85,13 @@ resource "google_sql_database_instance" "this" {
   depends_on = [google_project_service.this]
 }
 
-# ABANDON: neither can be dropped once the app has tables, and both go with the instance.
+# PREVENT: Terraform removes these before it gets to the instance and its protection, so without it
+# taking the item out would drop the data. Both go with the instance once that is deleted by hand.
 resource "google_sql_database" "this" {
   project         = local.project
   instance        = google_sql_database_instance.this.name
   name            = "app"
-  deletion_policy = "ABANDON"
+  deletion_policy = "PREVENT"
 }
 
 resource "google_sql_user" "this" {
@@ -101,7 +102,7 @@ resource "google_sql_user" "this" {
   type = "CLOUD_IAM_SERVICE_ACCOUNT"
   # A new IAM user may do nothing, and no one else could give it rights: there is no password user.
   database_roles  = ["cloudsqlsuperuser"]
-  deletion_policy = "ABANDON"
+  deletion_policy = "PREVENT"
 }
 
 resource "google_project_iam_member" "sign_in" {

@@ -2,7 +2,7 @@ schema: catalog-item/v1
 item: gcp/api-postgres
 tier: solution
 version: 0.1.0
-fits: A container API with a managed Postgres database, on the company network, whose callers sign in with Google identities
+fits: A container API with a managed Postgres database, on the company network. Callers sign in with Google identities, and until callers names them only the deploy identity gets in
 needs_network: true
 uses: [gcp/container-service@0.1.0, gcp/postgres@0.1.0, gcp/workload-identity@0.1.0]
 outputs: [url, database_host, database_name, service_identity]
@@ -67,4 +67,9 @@ settings:
     subnet:
       type: string
       description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+    callers:
+      type: array
+      items: {type: string, pattern: "^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$"}
+      default: []
+      description: "gcp only: who may call the API, as serviceAccount:, group: or user: and an email in lower case. By default nobody but the deploy identity."
   required: [image]

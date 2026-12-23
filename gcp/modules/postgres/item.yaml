@@ -5,7 +5,7 @@ version: 0.1.0
 fits: A PostgreSQL database with no public address, which one service account signs in to without a password
 needs_network: true
 uses: []
-outputs: [host, database, user]
+outputs: [host, database, user, built]
 settings:
   type: object
   additionalProperties: false

@@ -11,12 +11,14 @@ One container on Cloud Run, for the company network only.
 | `variables` | environment variables. Never a secret. Default none |
 | `service_account` | email of the account the app runs as. The project's default accounts are refused |
 | `subnet_id` | the subnet all of its traffic leaves through |
+| `callers` | who may call it: `serviceAccount:`, `group:` or `user:` and an email, in lower case. `allUsers`, `allAuthenticatedUsers`, `domain:` and all else are refused. Default none |
 
-Output `url`.
+Outputs: `url`, and `built`, what the service was made with, for the tests of a solution.
 
 - **Ingress is internal**, whatever the `public_ip` guardrail says.
-- **Callers must sign in** with a Google identity that has `roles/run.invoker` on the service. This
-  module grants it to nobody.
+- **Callers must sign in** with a Google identity. Those in `callers` get `roles/run.invoker` on this
+  one service. With the default nobody but the deploy identity, which manages every service of the
+  project, can call it.
 - All outgoing traffic goes through the subnet, also to the internet and to Google's APIs. What it
   can reach is up to the company's network. For Google's APIs the subnet needs Private Google Access.
 - The app has four minutes to start. After that, three failed health checks in a row, 30 seconds
@@ -30,19 +32,9 @@ Output `url`.
 
 ## Deletion protection
 
-`deletion_protection` is on: Terraform refuses to delete or replace the service.
-
-**If the very first start fails**, because the image is wrong or the app does not listen on `port`,
-the pipeline can't repair it. Cloud Run has made the service, Terraform wants to replace it, and the
-protection refuses: `cannot destroy service without setting deletion_protection=false`. Someone with
-the right to do so deletes the failed service, which holds no data, and the pipeline runs again:
-
-```sh
-gcloud run services delete <service> --project <project> --region <region>
-```
-
-A later release that fails to start does not have this problem: the old one keeps running, and the
-next apply updates the service.
+None. The service holds no data, and with protection on, one whose very first start failed could
+not be repaired through the pipeline: Terraform wants to replace it, and the protection refuses. So
+a change of `name` replaces the service, and taking it out of the app spec deletes it.
 
 ## Not proven live
 
@@ -53,7 +45,12 @@ The tests use a simulated provider. Known from documentation, secondary sources 
 - That the service agent's grants from `account` are enough for the subnet.
 - The longest name and the four minutes.
 
-The failed first start was tried with the real provider against a stand-in for Google's API.
+- That the deploy identity's `roles/run.admin` lets it grant `roles/run.invoker` on a service.
+- That the company's organization policies let each caller in. `iam.allowedPolicyMemberDomains` may
+  refuse one from outside.
+
+That protection blocks the repair of a failed first start was tried with the real provider against a
+stand-in for Google's API.
 
 It calls `gcp/names` by relative path. `item.yaml` cannot list it under `uses`, because a module may
 only use lower tiers: when `gcp/names` changes, give this module a new version too.
