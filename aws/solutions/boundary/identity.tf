@@ -22,9 +22,10 @@ locals {
 
   # Every statement is an explicit deny, which no other policy can undo.
   limits = concat([
-    # Everything but reading: change, delete, assume, pass, tag, new versions of the policy. The last
-    # four are administrator roles that AWS or the company may add to an account. They do not carry
-    # the permissions boundary, so whoever could change their trust would be free of it.
+    # Everything but reading: change, delete, assume, pass, tag, new versions of the policy. The rest
+    # are administrator roles that AWS or the company may add to an account, and the path kept for the
+    # company's own roles. They do not carry the permissions boundary, so whoever could change their
+    # trust would be free of it.
     {
       Sid       = "Factory"
       Effect    = "Deny"
@@ -36,7 +37,10 @@ locals {
         local.provider_arn,
         "${local.iam_arn}:role/AWSCloudFormationStackSetExecutionRole",
         "${local.iam_arn}:role/AWSControlTowerExecution",
+        "${local.iam_arn}:role/AWSAFTExecution",
+        "${local.iam_arn}:role/AWSAFTService",
         "${local.iam_arn}:role/OrganizationAccountAccessRole",
+        "${local.iam_arn}:role/company/*",
         "${local.iam_arn}:role/stacksets-exec-*",
       ]
     },
@@ -93,6 +97,7 @@ locals {
       ]
       Resource = "*"
     },
+    # The last seven connect a VPC to a network outside it, through Cloud WAN or VPC Lattice.
     # Joining a subnet and managing security groups stay possible. The names are cut so that no
     # Describe or Get action matches.
     {
@@ -144,6 +149,13 @@ locals {
         "ec2:RejectVpcPeering*",
         "ec2:Replace*Route*",
         "ec2:ReplaceNetworkAcl*",
+        "networkmanager:AcceptAttachment",
+        "networkmanager:Create*Attachment",
+        "networkmanager:Create*Peering",
+        "networkmanager:UpdateVpcAttachment",
+        "vpc-lattice:CreateResourceGateway",
+        "vpc-lattice:CreateServiceNetworkVpc*",
+        "vpc-lattice:UpdateServiceNetworkVpc*",
       ]
       Resource = "*"
     },
@@ -179,6 +191,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
 resource "aws_iam_role" "deploy" {
   name                 = "factory-deploy"
+  path                 = "/"
   description          = "The team's pipeline signs in as this role."
   permissions_boundary = local.boundary_arn
   assume_role_policy = jsonencode({

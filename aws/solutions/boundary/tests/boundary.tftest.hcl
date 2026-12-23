@@ -7,13 +7,6 @@ mock_provider "aws" {
     override_during = plan
     values          = { id = "acme-orders-dev-tfstate" }
   }
-
-  # The outputs wait for it.
-  override_resource {
-    target          = aws_iam_role_policy_attachment.deploy
-    override_during = plan
-    values          = { id = "factory-deploy-AdministratorAccess" }
-  }
 }
 
 variables {
@@ -144,7 +137,7 @@ run "state" {
   }
 
   assert {
-    condition     = output.state == { bucket = "acme-orders-dev-tfstate", prefix = "apps/", region = "us-east-1" }
+    condition     = local.state == { bucket = "acme-orders-dev-tfstate", prefix = "apps/", region = "us-east-1" }
     error_message = "the handoff points at this bucket"
   }
 }
@@ -155,6 +148,7 @@ run "deploy" {
   assert {
     condition = (
       aws_iam_role.deploy.name == "factory-deploy" &&
+      aws_iam_role.deploy.path == "/" &&
       aws_iam_role.deploy.permissions_boundary == "arn:aws:iam::222233334444:policy/factory-permissions-boundary" &&
       aws_iam_policy.boundary.name == "factory-permissions-boundary" &&
       aws_iam_policy.boundary.path == "/"
@@ -172,7 +166,7 @@ run "deploy" {
   }
 
   assert {
-    condition     = output.deploy_identity == { deploy_as = "arn:aws:iam::222233334444:role/factory-deploy", auth = "oidc" }
+    condition     = local.deploy_identity == { deploy_as = "arn:aws:iam::222233334444:role/factory-deploy", auth = "oidc" }
     error_message = "the pipeline signs in as factory-deploy"
   }
 }
@@ -219,7 +213,10 @@ run "limits" {
         "arn:aws:iam::222233334444:oidc-provider/token.actions.githubusercontent.com",
         "arn:aws:iam::222233334444:role/AWSCloudFormationStackSetExecutionRole",
         "arn:aws:iam::222233334444:role/AWSControlTowerExecution",
+        "arn:aws:iam::222233334444:role/AWSAFTExecution",
+        "arn:aws:iam::222233334444:role/AWSAFTService",
         "arn:aws:iam::222233334444:role/OrganizationAccountAccessRole",
+        "arn:aws:iam::222233334444:role/company/*",
         "arn:aws:iam::222233334444:role/stacksets-exec-*",
       ]
     }]
@@ -302,6 +299,9 @@ run "limits" {
         "ec2:Modify*Gateway*", "ec2:Modify*Route*", "ec2:Modify*Subnet*", "ec2:Modify*Vpn*", "ec2:ModifyVpcAttribute",
         "ec2:ModifyVpcBlock*", "ec2:Modify*VpcEncryption*", "ec2:ModifyVpcPeering*", "ec2:ModifyVpcTenancy",
         "ec2:RejectVpcPeering*", "ec2:Replace*Route*", "ec2:ReplaceNetworkAcl*",
+        "networkmanager:AcceptAttachment", "networkmanager:Create*Attachment", "networkmanager:Create*Peering",
+        "networkmanager:UpdateVpcAttachment",
+        "vpc-lattice:CreateResourceGateway", "vpc-lattice:CreateServiceNetworkVpc*", "vpc-lattice:UpdateServiceNetworkVpc*",
       ]
       Resource = "*"
     }]
@@ -322,39 +322,87 @@ run "limits" {
   }
 }
 
+# af-south-1 is allowed but has to be switched on first; the others are on in every account.
 run "settings" {
   command = plan
+
+  variables {
+    guardrails = {
+      allowed_regions    = ["us-east-1", "af-south-1"], public_ip = "denied", public_storage = "denied", identity_keys = "denied"
+      encryption_at_rest = "required", audit_logs = "central", required_tags = []
+    }
+  }
+
+  assert {
+    condition = local.regions == toset([
+      "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1", "ap-southeast-2",
+      "ca-central-1", "eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3", "sa-east-1",
+      "us-east-1", "us-east-2", "us-west-1", "us-west-2", "af-south-1",
+    ])
+    error_message = "every region that is on by default, allowed or not, and every other allowed one"
+  }
 
   assert {
     condition = (
       { for r in aws_vpc_block_public_access_options.this : r.region => r.internet_gateway_block_mode } ==
-      { "us-east-1" = "block-bidirectional", "eu-west-1" = "block-bidirectional" }
+      { for region in local.regions : region => "block-bidirectional" }
     )
-    error_message = "no traffic to or from an internet gateway, in every allowed region"
+    error_message = "no traffic to or from an internet gateway, in every region"
   }
 
   assert {
     condition = (
       { for r in aws_ebs_encryption_by_default.this : r.region => r.enabled } ==
-      { "us-east-1" = true, "eu-west-1" = true }
+      { for region in local.regions : region => true }
     )
-    error_message = "volumes are encrypted by default in every allowed region"
+    error_message = "volumes are encrypted by default in every region"
   }
 
   assert {
     condition = (
       { for r in aws_ebs_snapshot_block_public_access.this : r.region => r.state } ==
-      { "us-east-1" = "block-all-sharing", "eu-west-1" = "block-all-sharing" }
+      { for region in local.regions : region => "block-all-sharing" }
     )
-    error_message = "no snapshot is public in any allowed region, also one made public before"
+    error_message = "no snapshot is public in any region, also one made public before"
   }
 
   assert {
     condition = (
       { for r in aws_ec2_image_block_public_access.this : r.region => r.state } ==
-      { "us-east-1" = "block-new-sharing", "eu-west-1" = "block-new-sharing" }
+      { for region in local.regions : region => "block-new-sharing" }
     )
-    error_message = "no machine image can be made public in any allowed region"
+    error_message = "no machine image can be made public in any region"
+  }
+}
+
+# What was last applied in full is not what the module would apply now.
+run "stale" {
+  command = plan
+
+  override_resource {
+    target          = terraform_data.applied
+    override_during = plan
+    values          = { output = "the hash of earlier settings" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "after a run that did not finish, the boundary must not be handed on"
+  }
+}
+
+run "never_finished" {
+  command = plan
+
+  override_resource {
+    target          = terraform_data.applied
+    override_during = plan
+    values          = { output = null }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "before a first run has finished, the boundary must not be handed on"
   }
 }
 
@@ -370,8 +418,8 @@ run "public_ip_exception" {
 
   assert {
     condition = (
-      length(aws_vpc_block_public_access_options.this) == 0 && length(aws_ebs_encryption_by_default.this) == 1 &&
-      length(aws_ebs_snapshot_block_public_access.this) == 1 && length(aws_ec2_image_block_public_access.this) == 1
+      length(aws_vpc_block_public_access_options.this) == 0 && length(aws_ebs_encryption_by_default.this) == 17 &&
+      length(aws_ebs_snapshot_block_public_access.this) == 17 && length(aws_ec2_image_block_public_access.this) == 17
     )
     error_message = "an exception for public_ip lifts VPC Block Public Access and nothing else"
   }
@@ -390,7 +438,7 @@ run "public_storage_exception" {
   assert {
     condition = (
       length(aws_ebs_snapshot_block_public_access.this) == 0 && length(aws_ec2_image_block_public_access.this) == 0 &&
-      length(aws_vpc_block_public_access_options.this) == 1 && length(aws_ebs_encryption_by_default.this) == 1
+      length(aws_vpc_block_public_access_options.this) == 17 && length(aws_ebs_encryption_by_default.this) == 17
     )
     error_message = "an exception for public_storage lifts the sharing blocks and nothing else"
   }
@@ -421,7 +469,7 @@ run "encryption_exception" {
   }
 
   assert {
-    condition     = length(aws_ebs_encryption_by_default.this) == 0 && length(aws_vpc_block_public_access_options.this) == 1
+    condition     = length(aws_ebs_encryption_by_default.this) == 0 && length(aws_vpc_block_public_access_options.this) == 17
     error_message = "an exception for encryption_at_rest lifts default encryption and nothing else"
   }
 

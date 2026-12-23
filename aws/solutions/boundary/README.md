@@ -19,8 +19,12 @@ guardrails. The factory runs it as `FactoryAdmin`, after `account`; teams do not
 | `state` | `{bucket, prefix = "apps/", region}` |
 | `deploy_identity` | `{deploy_as, auth = "oidc"}`: the ARN of `factory-deploy` |
 
-The pipeline gets its rights last. If a first run fails before that, `factory-deploy` can do nothing
-and no output is handed on.
+The pipeline gets its rights last, so if a first run fails before that, `factory-deploy` can do nothing.
+
+The outputs change only when a run has finished everything: every limit, setting and protection. After
+a first run that fails there are none. After a later one they stay as the last complete run left them,
+and so look the same as after a good one. **So the pipeline must not publish a handoff after a failed
+apply.** Apply again first.
 
 **Nothing here is proven live.** How AWS treats each action and condition key comes from its
 documentation, partly from memory. Try it in a test account first.
@@ -35,7 +39,7 @@ documentation, partly from memory. Try it in a test account first.
   in the account. It has `prevent_destroy`.
 - With `log_destination`, the trail `factory-audit`: every region, global services, log file
   validation.
-- In every allowed region, the settings [below](#settings-in-every-allowed-region).
+- In every region that is on, the settings [below](#settings-in-every-region).
 
 ## What the deploy identity can and cannot do
 
@@ -45,13 +49,13 @@ and once more on `factory-deploy` itself.
 
 | Statement | Denies |
 |---|---|
-| `Factory` | everything but reading on `FactoryAdmin`, `factory-deploy`, the policy `factory-permissions-boundary` and the GitHub sign-in provider: change, assume, pass, new policy versions. The same for administrator roles that AWS or the company may add: `stacksets-exec-*`, `AWSCloudFormationStackSetExecutionRole`, `AWSControlTowerExecution`, `OrganizationAccountAccessRole` |
+| `Factory` | everything but reading on `FactoryAdmin`, `factory-deploy`, the policy `factory-permissions-boundary` and the GitHub sign-in provider: change, assume, pass, new policy versions. The same for administrator roles that AWS or the company may add: `stacksets-exec-*`, `AWSCloudFormationStackSetExecutionRole`, `AWSControlTowerExecution`, `AWSAFTExecution`, `AWSAFTService`, `OrganizationAccountAccessRole`, and every role under the path `/company/` |
 | `RoleLimits` | making a role or user without this permissions boundary, giving one another boundary, and adding rights to one that does not carry it |
 | `RoleLimitsRemoval` | taking a permissions boundary off |
 | `State` | everything on the state bucket but reading, listing, `s3:PutObject` and `s3:DeleteObject` |
 | `Trail` | changing or stopping `factory-audit`, or making one of that name |
 | `Account` | leaving the organization, closing the account, switching regions, changing the account's contacts |
-| `Network` | making or changing VPCs, subnets, routes, gateways, VPNs, peerings, network ACLs and VPC Block Public Access. Joining a subnet and managing security groups stay possible |
+| `Network` | making or changing VPCs, subnets, routes, gateways, VPNs, peerings, network ACLs and VPC Block Public Access, or connecting a VPC to a network outside it through Cloud WAN or VPC Lattice. Joining a subnet and managing security groups stay possible |
 | `Guardrails` | loosening the settings below, each only while its guardrail is in force |
 
 The service control policy of `account` protects the first and the trail a second time.
@@ -63,8 +67,10 @@ Still possible, so know it:
 - **Reach other accounts** whose own policies let this account or the whole organization in.
 - **Use a company role indirectly.** If the company puts a function or a server with its own role into
   the account, the team can change that code and so act as that role. Give such roles
-  `factory-permissions-boundary` too, or keep them out. The same goes for the trust of a company role
-  whose name is not listed above.
+  `factory-permissions-boundary` too, or keep them out.
+- **Change the trust of a company role** that is neither named above nor under `/company/`. **So give
+  every role the company itself puts into the account the path `/company/`.** The team can neither
+  change, assume or pass a role there, nor make one.
 - **Service-linked roles.** The team can have AWS make them. Neither the permissions boundary nor a
   service control policy binds them. AWS fixes what they can do, and only its service can use them. The
   state bucket's own policy binds them too.
@@ -100,7 +106,10 @@ The bucket is the company's, in another account, and its policy must let CloudTr
 this account. Without that the trail is refused and the run fails. Files land under
 `<prefix>/AWSLogs/<account ID>/`, so accounts can share a bucket and prefix.
 
-## Settings in every allowed region
+## Settings in every region
+
+They cover every region that is on in all accounts, 17 of them, whether allowed or not, and every other
+region in `allowed_regions`. So a region taken out of the list opens nothing there.
 
 | Guardrail | Setting | Value |
 |---|---|---|
@@ -111,6 +120,9 @@ this account. Without that the trail is refused and the run fails. Files land un
 
 VPC Block Public Access does not reach the subnets the company shares: those follow the account that
 owns them.
+
+The service control policy of `account` exempts `FactoryAdmin` from the limit on regions. **A company
+policy on an OU above that limits regions must exempt it too**, or the run fails.
 
 **A region that must be switched on first** (opt-in, such as `ap-east-1`) and is not: the plan passes,
 the apply fails there, most likely with `AuthFailure` or `OptInRequired`. On a first run the pipeline
@@ -136,10 +148,12 @@ setting back at the next run. Until then the old one stays.
 
 Run `account` first in both cases, then `boundary`.
 
-- **A region added to `allowed_regions`** is open from the run of `account` until that of `boundary`.
-  Its default VPC is not closed in between.
-- **A region taken away** loses its settings too, though what was made there stays and may be reachable
-  again. Empty the region first.
+For a region that must be switched on first, and only for those:
+
+- **Added to `allowed_regions`**, it is open from the run of `account` until that of `boundary`. Its
+  default VPC is not closed in between.
+- **Taken away**, it loses all settings but the block on images, though what was made there stays and
+  may be reachable again. Empty the region first.
 
 ## Changes and removal
 
@@ -151,6 +165,6 @@ Run `account` first in both cases, then `boundary`.
 
 ## Limits
 
-- The policies are about 3,100 characters. AWS allows 6,144, and the tests stop at 5,000.
+- The policies are about 3,500 characters. AWS allows 6,144, and the tests stop at 5,000.
 - `public_storage` does not cover public RDS snapshots, SSM documents or public ECR.
 - Only the commercial partition (`arn:aws`), not GovCloud or China.

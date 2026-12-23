@@ -122,7 +122,7 @@ Other guardrails:
     `billing_reader` does not see those.
   - Bedrock's cross-region inference works only if every region it may use is allowed. Its global
     profiles never do.
-- `public_storage`: S3 only. Not public EBS or RDS snapshots, AMIs or public ECR.
+- `public_storage`: S3, and EBS snapshots and AMIs, set by `boundary`. Not public RDS snapshots or ECR.
 - `identity_keys`: users and keys that already exist keep working. Not IAM Roles Anywhere.
 - `encryption_at_rest`: not Redshift, ElastiCache or OpenSearch, nor a database restored from an
   unencrypted snapshot or from S3. S3, DynamoDB and FSx always encrypt.
