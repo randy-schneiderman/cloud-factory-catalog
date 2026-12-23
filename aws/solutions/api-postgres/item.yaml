@@ -13,7 +13,7 @@ settings:
   properties:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "api"
     image:
@@ -67,5 +67,17 @@ settings:
       default: false
     certificate_arn:
       type: string
-      description: "aws only: ARN of an ACM certificate, in this account and region, for HTTPS. Without it, traffic to the load balancer is unencrypted HTTP."
+      description: "aws only: ARN of an ACM certificate, in this account and region, for HTTPS; needs hostname. Without it, traffic to the load balancer is unencrypted HTTP."
       pattern: "^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+    hostname:
+      type: string
+      description: "aws only: DNS name that the certificate covers; needs certificate_arn. Your network or DNS team points it at the load balancer."
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+    client_cidrs:
+      type: array
+      description: "aws only: private IPv4 ranges that may call the API, beside the network's own subnets."
+      items:
+        type: string
+        pattern: "^(10[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])|192[.]168[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])|100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[0-9]|2[0-9]|3[0-2]))$"
+      default: []

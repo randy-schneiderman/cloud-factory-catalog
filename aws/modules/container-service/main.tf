@@ -29,6 +29,12 @@ locals {
   # Where the load balancer listens. There is one listener, so with a certificate no plain HTTP.
   listen = var.certificate_arn == null ? 80 : 443
 
+  # Further ranges, as network addresses. AWS refuses a second rule for a range that has one.
+  clients = setsubtract(
+    [for cidr in var.client_cidrs : cidrsubnet(cidr, 0, 0)],
+    [for subnet in data.aws_subnet.this : subnet.cidr_block],
+  )
+
   zones = { for id, subnet in data.aws_subnet.this : subnet.availability_zone => id... }
 }
 
@@ -82,13 +88,24 @@ resource "aws_security_group" "this" {
   vpc_id      = var.context.network.id
 }
 
-# The factory knows the network by its subnets only, so those are who may call.
+# The factory knows the network by its subnets only, so those may always call.
 resource "aws_vpc_security_group_ingress_rule" "load_balancer" {
   for_each = data.aws_subnet.this
 
   security_group_id = aws_security_group.load_balancer.id
   description       = "${local.name} from ${each.key}"
   cidr_ipv4         = each.value.cidr_block
+  ip_protocol       = "tcp"
+  from_port         = local.listen
+  to_port           = local.listen
+}
+
+resource "aws_vpc_security_group_ingress_rule" "client" {
+  for_each = local.clients
+
+  security_group_id = aws_security_group.load_balancer.id
+  description       = "${local.name} from ${each.key}"
+  cidr_ipv4         = each.key
   ip_protocol       = "tcp"
   from_port         = local.listen
   to_port           = local.listen
@@ -171,6 +188,11 @@ resource "aws_lb_listener" "this" {
   }
 
   lifecycle {
+    precondition {
+      condition     = (var.certificate_arn == null) == (var.hostname == null)
+      error_message = "certificate_arn and hostname go together, and ${var.hostname == null ? "hostname" : "certificate_arn"} is missing."
+    }
+
     precondition {
       condition     = var.certificate_arn == null || startswith(coalesce(var.certificate_arn, "none"), "arn:aws:acm:${var.context.boundary.region}:${var.context.boundary.cloud_id}:certificate/")
       error_message = "certificate_arn must name a certificate in ${var.context.boundary.region} of account ${var.context.boundary.cloud_id}: a load balancer takes no other."

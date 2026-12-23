@@ -28,6 +28,8 @@ module "service" {
   statements  = local.statements
 
   certificate_arn = var.certificate_arn
+  hostname        = var.hostname
+  client_cidrs    = var.client_cidrs
 }
 
 module "postgres" {

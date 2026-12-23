@@ -28,16 +28,28 @@ Outputs: `host`, `database`, `user`, `secret_arn`. The port is 5432.
 
 ## Removing it
 
-- Deletion protection stops a plan that would delete or replace the server. Someone with write access
-  has to switch it off first, outside this module:
+The plan shows the deletion, but the run then fails: the server has deletion protection. People have no
+write access, so the platform team does the first step, as `FactoryAdmin`.
 
-  ```sh
-  aws rds modify-db-instance --db-instance-identifier <identifier> --no-deletion-protection --apply-immediately
-  ```
+1. Switch the protection off, outside Terraform:
 
-- Deleting it makes a last snapshot, `<identifier>-final`, and keeps the automatic backups until they
-  expire. If a snapshot of that name is left from an earlier server, the deletion fails: rename that
-  snapshot first.
+   ```sh
+   aws rds modify-db-instance --region <region> --db-instance-identifier <identifier> \
+     --no-deletion-protection --apply-immediately
+   ```
+
+2. Take the use out of the app spec and run the pipeline. No other run may come between: while the use is
+   in the spec, a run switches the protection on again.
+
+Terraform reads the switched-off protection, then deletes the server. That makes a last snapshot,
+`<identifier>-final`, and keeps the automatic backups until they expire. If a snapshot of that name is
+left from an earlier server, the deletion fails: copy it to another name and delete it first.
+
+**Do not delete the server by hand.** Plans keep working, but while the use is in the spec the next run
+makes a new, empty server in its place. No last snapshot is made then unless you ask for one.
+
+These steps were tried with the real provider, for the server alone, against a stand-in for RDS, not
+against AWS.
 
 **Nothing here is proven live.** That RDS refuses connections without TLS by default since PostgreSQL 15,
 and what the secret holds, is from memory of its documentation. That PostgreSQL 18 does not run on these

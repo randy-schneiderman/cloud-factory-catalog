@@ -136,10 +136,11 @@ run "https" {
 
   variables {
     certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname        = "orders.acme.example"
   }
 
   assert {
-    condition     = startswith(output.url, "https://")
+    condition     = output.url == "https://orders.acme.example"
     error_message = "with a certificate the API speaks HTTPS"
   }
 }
@@ -151,4 +152,24 @@ run "http" {
     condition     = startswith(output.url, "http://")
     error_message = "without one it speaks plain HTTP, and says so"
   }
+}
+
+run "wildcard_hostname" {
+  command = plan
+
+  variables {
+    hostname = "*.acme.example"
+  }
+
+  expect_failures = [var.hostname]
+}
+
+run "clients_from_the_internet" {
+  command = plan
+
+  variables {
+    client_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.client_cidrs]
 }

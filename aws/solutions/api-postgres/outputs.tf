@@ -1,5 +1,5 @@
 output "url" {
-  description = "Address of the API, reachable from the network's subnets only. HTTPS only with a certificate."
+  description = "Address of the API: https and your hostname with a certificate, else http and the load balancer's own name."
   value       = module.service.url
 }
 

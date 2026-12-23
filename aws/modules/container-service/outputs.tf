@@ -1,8 +1,8 @@
 output "url" {
-  description = "Address of the service, reachable from the network's subnets only. HTTPS only with a certificate."
-  value       = "${lower(local.scheme)}://${aws_lb.this.dns_name}"
+  description = "Address of the service: https and your hostname with a certificate, else http and the load balancer's own name."
+  value       = "${lower(local.scheme)}://${coalesce(var.hostname, aws_lb.this.dns_name)}"
   # So that nobody is sent there before it answers.
-  depends_on = [aws_ecs_service.this, aws_vpc_security_group_ingress_rule.load_balancer]
+  depends_on = [aws_ecs_service.this, aws_vpc_security_group_ingress_rule.client, aws_vpc_security_group_ingress_rule.load_balancer]
 }
 
 output "role_arn" {

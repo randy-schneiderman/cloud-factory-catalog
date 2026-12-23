@@ -262,6 +262,7 @@ run "https_with_a_certificate" {
 
   variables {
     certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname        = "orders.acme.example"
   }
 
   # One listener is all there is, so no plain HTTP is left.
@@ -281,8 +282,85 @@ run "https_with_a_certificate" {
   }
 
   assert {
-    condition     = output.url == "https://internal-api.example.elb.amazonaws.com"
+    condition     = output.url == "https://orders.acme.example"
     error_message = "the address says https"
+  }
+}
+
+run "certificate_without_a_hostname" {
+  command = plan
+
+  variables {
+    certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+  }
+
+  expect_failures = [aws_lb_listener.this]
+}
+
+run "hostname_without_a_certificate" {
+  command = plan
+
+  variables {
+    hostname = "orders.acme.example"
+  }
+
+  expect_failures = [aws_lb_listener.this]
+}
+
+run "wildcard_hostname" {
+  command = plan
+
+  variables {
+    hostname = "*.acme.example"
+  }
+
+  expect_failures = [var.hostname]
+}
+
+run "clients_from_the_internet" {
+  command = plan
+
+  variables {
+    client_cidrs = ["10.20.0.0/16", "0.0.0.0/0"]
+  }
+
+  expect_failures = [var.client_cidrs]
+}
+
+# 10.9.8.7/16 is written as AWS wants it, and a range the subnets already have is not repeated.
+run "more_clients" {
+  state_key = "more_clients"
+
+  override_data {
+    target = data.aws_subnet.this["subnet-0a1b2c3d4e5f60718"]
+    values = { availability_zone = "us-east-1a", cidr_block = "10.0.1.0/24" }
+  }
+
+  override_data {
+    target = data.aws_subnet.this["subnet-0b1c2d3e4f5061728"]
+    values = { availability_zone = "us-east-1b", cidr_block = "10.0.2.0/24" }
+  }
+
+  override_resource {
+    target = aws_security_group.load_balancer
+    values = { id = "sg-01b00000000000000" }
+  }
+
+  variables {
+    client_cidrs = ["10.9.8.7/16", "10.9.0.0/16", "10.0.1.0/24", "192.168.4.0/22"]
+  }
+
+  assert {
+    condition = { for key, rule in aws_vpc_security_group_ingress_rule.client : key => [rule.security_group_id, rule.cidr_ipv4, rule.ip_protocol, rule.from_port, rule.to_port] } == {
+      "10.9.0.0/16"    = ["sg-01b00000000000000", "10.9.0.0/16", "tcp", 80, 80]
+      "192.168.4.0/22" = ["sg-01b00000000000000", "192.168.4.0/22", "tcp", 80, 80]
+    }
+    error_message = "the further ranges reach the load balancer, each once"
+  }
+
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.load_balancer) == 2
+    error_message = "the subnets still do"
   }
 }
 
@@ -302,6 +380,7 @@ run "certificate_of_another_region" {
 
   variables {
     certificate_arn = "arn:aws:acm:us-west-2:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname        = "orders.acme.example"
   }
 
   expect_failures = [aws_lb_listener.this]
@@ -312,6 +391,7 @@ run "certificate_of_another_account" {
 
   variables {
     certificate_arn = "arn:aws:acm:us-east-1:111122223333:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname        = "orders.acme.example"
   }
 
   expect_failures = [aws_lb_listener.this]
