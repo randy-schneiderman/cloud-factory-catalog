@@ -10,6 +10,7 @@ from pathlib import Path
 
 import harness
 import pytest
+import test_protection as protection
 import yaml
 from cloud_factory.company import FACTORY_ITEMS
 from cloud_factory.documents import parse_yaml
@@ -21,6 +22,8 @@ _NOT_WIRED = "modules/names"
 
 
 # ---- wiring.yaml ----
+
+_MARKER = re.compile(r"(---|\.\.\.)[ \t]*(#.*)?")
 
 # Nothing may be empty: an empty entry would look like a check and be none.
 _SCHEMA = {"type": "array", "minItems": 1, "items": {
@@ -68,7 +71,8 @@ def _load(folder: Path, catalog: Path) -> tuple[list[dict], list[str]]:
         yaml.compose(text, Loader=yaml.SafeLoader)  # reports a mistake at its own line
         # The factory's reader, which refuses a name given twice and leaves a date, such as a
         # policy's Version, as text. It wants `name: value` lines at the top, so give the list one.
-        entries = parse_yaml("wiring:\n" + "".join(f"  {line}\n" for line in text.splitlines()))
+        entries = parse_yaml("wiring:\n" + "".join(
+            "\n" if _MARKER.fullmatch(line) else f"  {line}\n" for line in text.splitlines()))
     except yaml.MarkedYAMLError as error:
         return [], [f"{_file(folder)}: line {error.problem_mark.line + 1}: not valid YAML "
                     f"({error.problem})"]
@@ -86,37 +90,119 @@ def _load(folder: Path, catalog: Path) -> tuple[list[dict], list[str]]:
     return entries, problems
 
 
-# ---- what a run showed ----
+# ---- which addresses can be absent ----
 
-def _resources(module: dict):
-    yield from module.get("resources", [])
-    for child in module.get("child_modules", []):
-        yield from _resources(child)
+_KEY = r'\[(?:"(?:\\.|[^"\\])*"|\d+)\]'
+_CALL = re.compile(rf"module\.([\w-]+)({_KEY})?(?:\.|$)")
+_RESOURCE = re.compile(rf"((?:data\.)?[\w-]+\.[\w-]+)({_KEY})?")
 
 
-def _runs(messages: list[dict]) -> dict[str, list[tuple[str, dict]]]:
-    """For each run's name, the test file and the resources of each run of that name. A resource is
-    `(values, sensitive, unknown)` by its address; the last two mirror the values, with True where
-    one is sensitive, or not known at plan time."""
-    found = {}
-    for message in messages:
-        key = (message.get("@testfile"), message.get("@testrun"))
-        if message["type"] == "test_run":
-            found.setdefault(key, {})
-        elif message["type"] == "test_state":
-            state = message["test_state"].get("root_module", {})
-            found[key] = {entry["address"]: (entry["values"], entry.get("sensitive_values", {}), {})
-                          for entry in _resources(state) if "deposed_key" not in entry}
-        elif message["type"] == "test_plan":
-            found[key] = {
-                entry["address"]: (change["after"], change.get("after_sensitive", {}),
-                                   change.get("after_unknown", {}))
-                for entry in message["test_plan"].get("resource_changes", [])
-                if (change := entry["change"])["after"] is not None and "deposed" not in entry}
-    runs = {}
-    for (file, run), resources in found.items():
-        runs.setdefault(run, []).append((file, resources))
-    return runs
+def _split(address: str) -> list[tuple[str, str | None]] | None:
+    """The module calls of an address and then its resource, if it has one, each as `(name, key)`;
+    None if it is no address. A module call's name is `module.<name>`."""
+    parts, at = [], 0
+    while call := _CALL.match(address, at):
+        parts.append((f"module.{call[1]}", call[2]))
+        at = call.end()
+    if at < len(address):
+        resource = _RESOURCE.fullmatch(address, at)
+        if not resource or resource[1].startswith(("module.", "data.module.")):
+            return None
+        parts.append((resource[1], resource[2]))
+    return parts or None
+
+
+def _call_key(parts) -> str:
+    """The module calls of an address as modules.json names them, such as `outer.inner`."""
+    return ".".join(name.removeprefix("module.") for name, _ in parts if name.startswith("module."))
+
+
+def _kind(key: str | None) -> str:
+    return "without one" if key is None else \
+        "with a string key" if key.startswith('["') else "with a number"
+
+
+def _covers(parts, other) -> bool:
+    """Whether the address split into `parts` takes in the one split into `other`: a call or
+    resource without a key stands for all its instances, a module for all that is inside it."""
+    return len(parts) <= len(other) and all(
+        name == there and key in (None, its) for (name, key), (there, its) in zip(parts, other))
+
+
+def _wrong_key(parts, resources: dict) -> str | None:
+    """A key that the block it is on cannot have, as far as the run shows."""
+    others = [split for split in map(_split, resources) if split]
+    for i, (name, key) in enumerate(parts):
+        names = [part for part, _ in parts[:i + 1]]
+        kinds = {_kind(other[i][1]) for other in others
+                 if [part for part, _ in other[:i + 1]] == names}
+        if key is not None and kinds and _kind(key) not in kinds:
+            calls = _call_key(parts[:i + 1])
+            what = f"module.{calls.replace('.', '.module.')}" if name.startswith("module.") else \
+                ".".join([*(part for part, _ in parts[:i]), name])
+            return f"{what} has no such index; the run has it {' and '.join(sorted(kinds))}"
+    return None
+
+
+def _targets(block) -> list[str]:
+    """The modules that `override_module` blocks in `block` replace, but not those in a `run`."""
+    found = []
+    for inner in block.blocks:
+        if inner.kind == "override_module":
+            texts = [token.text for token in inner.attributes.get("target", [])]
+            found.append(".".join(texts[i + 2] for i in range(len(texts) - 2)
+                                  if texts[i:i + 2] == ["module", "."]))
+        elif inner.kind != "run":
+            found += _targets(inner)
+    return found
+
+
+def _overridden(file: Path, run: str) -> list[str]:
+    """The module calls, as `outer.inner`, that `override_module` replaces in one run."""
+    if file.name.endswith(".json"):
+        raise protection.UnreadableTerraform(f"{file.name}: is not read here; write the tests "
+                                             "that use absent in a .tftest.hcl file")
+    reader = protection._Reader(file.read_text(encoding="utf-8"), file.name)
+    top = protection.Block("file", [], {}, [])
+    reader.body(reader.tokens(), 0, top, nested=False)
+    return _targets(top) + [target for block in top.blocks
+                            if block.kind == "run" and block.labels == [run]
+                            for target in _targets(block)]
+
+
+def _absent_problem(address: str, resources: dict, modules: dict, overridden: list[str]):
+    """Why `address` is not shown to be absent, or None."""
+    parts = _split(address)
+    if parts is None:
+        return f"{address} is not an address"
+    calls = _call_key(parts)
+    names = calls.split(".") if calls else []
+    for length in range(1, len(names) + 1):
+        key = ".".join(names[:length])
+        if key not in modules:
+            listed = ", ".join(f"module.{other.replace('.', '.module.')}"
+                               for other in sorted(modules)) or "none"
+            return (f"{address}: there is no module call module.{'.module.'.join(names[:length])}; "
+                    f"the item has: {listed}")
+        # An overridden module has no resources, whatever it would really create.
+        if key in overridden:
+            return (f"{address}: module.{key.replace('.', '.module.')} is overridden in this run, "
+                    "so this shows nothing")
+    there = ", ".join(sorted(resources)) or "nothing"
+    if wrong := _wrong_key(parts, resources):
+        return f"{address}: {wrong}"
+    instances = {other: _split(other) or [] for other in sorted(resources)}
+    if found := [other for other, split in instances.items() if _covers(parts, split)]:
+        return f"{address} must be absent; the run has: {', '.join(found)}"
+    # A module call that is named itself may have no instance. A resource inside a module with
+    # nothing in it would pass however it is spelled.
+    module = parts[:-1]
+    if not parts[-1][0].startswith("module.") and module and \
+            not any(_covers(module, split) for split in instances.values()):
+        inside = address[:_MODULES.match(address).end()].rstrip(".")
+        return (f"{address}: the run has nothing in {inside}, so this shows nothing; "
+                f"it has: {there}")
+    return None
 
 
 # ---- comparing ----
@@ -196,7 +282,7 @@ def _differences(path: str, wanted, found, sensitive, unknown):
 _MODULES = re.compile(r'(?:module\.[\w-]+(?:\[(?:"(?:\\.|[^"\\])*"|\d+)\])?\.)*')
 
 
-def _entry_problems(entry: dict, resources: dict):
+def _entry_problems(entry: dict, resources: dict, modules: dict, overridden: list[str]):
     there = ", ".join(sorted(resources)) or "nothing"
     for address, attributes in entry.get("expect", {}).items():
         if address not in resources:
@@ -213,33 +299,35 @@ def _entry_problems(entry: dict, resources: dict):
                                                _inside(sensitive, name), _inside(unknown, name)):
                     yield f"{address}: {difference}"
     for address in entry.get("absent", []):
-        found = [other for other in sorted(resources)
-                 if other == address or other.startswith((f"{address}.", f"{address}["))]
-        parent = _MODULES.match(address)[0]
-        if found:
-            yield f"{address} must be absent; the run has: {', '.join(found)}"
-        # Without this a misspelled or overridden module would pass for an absent resource.
-        elif not any(other.startswith(parent) for other in resources):
-            yield (f"{address}: the run has nothing in {parent.rstrip('.')}, so this shows "
-                   f"nothing; it has: {there}")
+        if problem := _absent_problem(address, resources, modules, overridden):
+            yield problem
+
+
+def _catalog_modules(folder: Path, modules: dict, catalog: Path):
+    """`(call, folder)` for each module of the catalog that the item must check: those it calls,
+    and those behind a module of its own that is no item."""
+    root = catalog.resolve()
+    stop = []
+    for call, source in sorted(modules.items()):  # an outer call comes before those inside it
+        if call.startswith(tuple(stop)):
+            continue
+        target = (root / folder / source).resolve()
+        parts = target.relative_to(root).parts if target.is_relative_to(root) else ()
+        # An item's folder is <cloud>/<tier>s/<name>. What it calls is its own business.
+        if len(parts) == 3 and parts[1] in ("modules", "solutions", "blueprints"):
+            stop.append(f"{call}.")
+            if "/".join(parts[1:]) != _NOT_WIRED:
+                yield call, "/".join(parts)
 
 
 def _unchecked(folder: Path, done: harness.ItemRun, entries: list[dict], catalog: Path):
-    """The modules the item calls and `expect` names nothing in."""
-    named = [address for entry in entries for address in entry.get("expect", {})]
-    root = catalog.resolve()
-    for name, source in sorted(done.modules.items()):
-        target = (root / folder / source).resolve()
-        if not target.is_relative_to(root):
-            continue  # not of the catalog
-        parts = target.relative_to(root).parts
-        # An item's folder is <cloud>/<tier>s/<name>.
-        if len(parts) != 3 or parts[1] not in ("modules", "solutions", "blueprints") \
-                or "/".join(parts[1:]) == _NOT_WIRED:
-            continue
-        if not any(address.startswith((f"module.{name}.", f"module.{name}[")) for address in named):
-            yield (f"{_file(folder)}: expect names nothing in module.{name}, which is called "
-                   f"from {'/'.join(parts)}")
+    """The modules the item must check and `expect` names nothing in."""
+    named = [_call_key(_split(address) or []) for entry in entries
+             for address in entry.get("expect", {})]
+    for call, target in _catalog_modules(folder, done.modules, catalog):
+        if not any(f"{name}.".startswith(f"{call}.") for name in named):
+            yield (f"{_file(folder)}: expect names nothing in "
+                   f"module.{call.replace('.', '.module.')}, which is called from {target}")
 
 
 def wiring_problems(folder: Path, done: harness.ItemRun,
@@ -249,7 +337,7 @@ def wiring_problems(folder: Path, done: harness.ItemRun,
     entries, problems = _load(folder, catalog)
     if problems:
         return problems
-    runs = _runs(done.messages)
+    runs = done.runs
     for entry in entries:
         run = entry["run"]
         found = runs.get(run, [])
@@ -261,8 +349,16 @@ def wiring_problems(folder: Path, done: harness.ItemRun,
             problems.append(f"{_file(folder)}: run {run}: is in more than one file, {files}; give "
                             "one of them another name")
         else:
+            file, resources = found[0]
+            try:
+                overridden = _overridden(catalog / folder / file, run) if "absent" in entry else []
+            except protection.UnreadableTerraform as error:
+                problems.append(f"{_file(folder)}: run {run}: absent: the overrides cannot be "
+                                f"read: {error}")
+                continue
             problems += [f"{_file(folder)}: run {run}: {problem}"
-                         for problem in _entry_problems(entry, found[0][1])]
+                         for problem in _entry_problems(entry, resources, done.modules,
+                                                        overridden)]
     if _required(folder):
         problems += _unchecked(folder, done, entries, catalog)
     return problems

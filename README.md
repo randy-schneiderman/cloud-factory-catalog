@@ -269,8 +269,9 @@ under that name only:
 ```
 
 Every solution and blueprint, other than `foundation`, `account` and `boundary`, that calls a module
-or another item must name under `expect` at least one address in each, except `modules/names`. Any
-other item may have the file too.
+or another item must name under `expect` at least one address in each, except `modules/names`. A
+folder of its own that it calls is no item, so what that folder calls counts too. Any other item may
+have the file too.
 
 `python3 -m pytest -q tests/test_items.py tests/test_wiring.py -k <name>` checks it. The two share
 one run of Terraform.
@@ -279,15 +280,23 @@ one run of Terraform.
 applies is best: at plan time, IDs and other computed values are not known. So that a dropped or
 swapped setting shows:
 
-- set each setting the item hands on to something other than its default
+- set each setting the item hands on to a value other than both the item's default and the module's
 - give IDs that must be told apart their own values with `override_resource`, in a run with its own
   `state_key`. The mocks give every resource of a type the same ID and ARN
 - do not use `override_module` on a module you look into: it then has no resources
 
 **An address** is written as Terraform writes it, with `[0]` or `["key"]` where there is one. When
 one is not found, the message lists those the run has. `absent` also fails for any instance of the
-address, and for everything inside a module. It also fails when the run has nothing in the address's
-module, but a misspelled resource type or name there passes.
+address, and for everything inside a module. So that a misspelled address does not pass, it fails
+too when:
+
+- a module call in the address does not exist
+- it has an index the block cannot have: the run has that block without one, or with the other kind
+- the module is replaced by `override_module` in that run
+- it names a resource in a module in which the run has nothing
+
+A module call with no instance, as with `count = 0`, may be named. A misspelled resource type or name
+still passes.
 
 **A value** is compared like this:
 

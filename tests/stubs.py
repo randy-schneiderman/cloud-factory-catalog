@@ -204,12 +204,94 @@ run "twice" {
 }
 
 
-def write_wired(catalog: Path) -> Path:
-    """`aws/solutions/thing` and the modules it calls, in HCL. There is no wiring.yaml yet."""
-    for path, text in _WIRED.items():
+# A solution that reaches `queue` through a wrapper of its own, which is no item.
+_NESTED = {
+    "aws/modules/queue/main.tf": _WIRED["aws/modules/queue/main.tf"],
+    "aws/solutions/nested/wrap/main.tf": """\
+module "inner" {
+  source = "../../../modules/queue"
+}
+
+resource "terraform_data" "plain" {
+  input = "plain"
+}
+""",
+    "aws/solutions/nested/main.tf": """\
+variable "off" {
+  type    = bool
+  default = false
+}
+
+module "outer" {
+  source   = "./wrap"
+  for_each = toset(["a"])
+}
+
+module "off" {
+  source = "../../modules/queue"
+  count  = var.off ? 1 : 0
+}
+""",
+    "aws/solutions/nested/tests/nested.tftest.hcl": """\
+run "wired" {}
+
+run "enabled" {
+  state_key = "enabled"
+
+  variables {
+    off = true
+  }
+}
+
+run "no_inner" {
+  state_key = "no_inner"
+
+  override_module {
+    target = module.outer.module.inner
+  }
+}
+
+run "no_off" {
+  state_key = "no_off"
+
+  override_module {
+    target = module.off
+  }
+
+  variables {
+    off = true
+  }
+}
+""",
+    # An override at the top of a file holds for each of its runs.
+    "aws/solutions/nested/tests/bare.tftest.hcl": """\
+override_module {
+  target = module.outer
+}
+
+run "bare" {
+  state_key = "bare"
+}
+""",
+}
+
+
+def _write(catalog: Path, files: dict[str, str]) -> None:
+    for path, text in files.items():
         (catalog / path).parent.mkdir(parents=True, exist_ok=True)
         (catalog / path).write_text(text)
+
+
+def write_wired(catalog: Path) -> Path:
+    """`aws/solutions/thing` and the modules it calls, in HCL. There is no wiring.yaml yet."""
+    _write(catalog, _WIRED)
     return catalog / "aws" / "solutions" / "thing"
+
+
+def write_nested(catalog: Path) -> Path:
+    """`aws/solutions/nested`, in HCL. There is no wiring.yaml yet."""
+    _write(catalog, _NESTED)
+    return catalog / "aws" / "solutions" / "nested"
 
 
 def write_item(catalog: Path, path: str, inputs, outputs: dict, *, settings: dict | None = None,

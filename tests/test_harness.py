@@ -1,4 +1,6 @@
 """Tests of the harness itself, on `sample_item` and on a catalog of stubs."""
+import dataclasses
+import json
 import os
 import shutil
 import subprocess
@@ -257,7 +259,7 @@ _BOTH = """\
 def wired(tmp_path_factory):
     """The stub solution and what the harness got from running it, once for all these tests."""
     catalog = tmp_path_factory.mktemp("wired")
-    return catalog, run_item(stubs.write_wired(catalog))
+    return catalog, run_item(stubs.write_wired(catalog), wiring=True)
 
 
 def wiring_problems(wired, text: str | None, file: str = "tests/wiring.yaml") -> list[str]:
@@ -287,7 +289,7 @@ def expected(address: str, attributes: str, run: str = "wired") -> str:
 
 def test_wiring_that_holds_is_no_problem(wired):
     assert wiring_problems(wired, _BOTH + """\
-  absent: [module.store.terraform_data.gone, module.cache]
+  absent: [module.store.terraform_data.gone]
 - run: planned
   expect:
     module.store.terraform_data.this:
@@ -381,9 +383,10 @@ def test_wiring_wants_values_that_the_plan_knows(wired):
      ("module.queue.terraform_data.this[0]",)),
     ("- run: wired\n  absent: [module.store]", ("module.store must be absent",)),
     ("- run: wired\n  absent: [module.stor.terraform_data.this]",
-     ("the run has nothing in module.stor", "module.store.terraform_data.this")),
+     ("module.stor.terraform_data.this: there is no module call module.stor;",
+      "module.names, module.queue, module.store")),
     ("- run: without_queue\n  absent: [module.queue.terraform_data.this]",
-     ("the run has nothing in module.queue",)),
+     ("module.queue is overridden in this run",)),
 ))
 def test_wiring_fails_by_name_and_lists_what_there_is(wired, entry, words):
     wiring_problem(wired, _BOTH + entry + "\n", *words)
@@ -454,6 +457,135 @@ def test_wiring_runs_in_a_catalog_without_an_edit(tmp_path):
     assert "FAILED tests/test_wiring.py::test_wiring[aws/solutions/thing]" in done.stdout
     assert "PASSED tests/test_items.py::test_item[aws/solutions/thing]" in done.stdout
     assert "input.days: wanted 15, found 14" in done.stdout
+
+
+def test_wiring_takes_document_markers(wired):
+    assert wiring_problems(wired, "# wiring\n--- # one document\n" + _BOTH + "...\n") == []
+
+
+_NESTED = Path("aws/solutions/nested")
+_INNER = 'module.outer["a"].module.inner.terraform_data.this[0]'
+_ON = f"""\
+- run: enabled
+  expect:
+    '{_INNER}': {{input: queue}}
+    module.off[0].terraform_data.this[0]: {{input: queue}}
+"""
+
+
+@pytest.fixture(scope="module")
+def nested(tmp_path_factory):
+    catalog = tmp_path_factory.mktemp("nested")
+    return catalog, run_item(stubs.write_nested(catalog), wiring=True)
+
+
+def nested_problems(nested, text: str) -> list[str]:
+    catalog, done = nested
+    (catalog / _NESTED / "tests" / "wiring.yaml").write_text(text)
+    return wiring.wiring_problems(_NESTED, done, catalog)
+
+
+@pytest.mark.parametrize("run,address", (
+    ("wired", "module.off"),  # its count is 0
+    ("wired", "module.off[0]"),
+    ("wired", 'module.outer["b"]'),
+    ("wired", 'module.outer["a"].module.inner.terraform_data.gone'),
+    ("no_off", "module.outer.terraform_data.gone"),
+))
+def test_wiring_takes_what_is_really_absent(nested, run, address):
+    assert nested_problems(nested, _ON + f"- run: {run}\n  absent: ['{address}']\n") == []
+
+
+@pytest.mark.parametrize("run,address,words", (
+    ("wired", "module.of", "there is no module call module.of;"),
+    ("wired", 'module.outer["a"].module.inne', "there is no module call module.outer.module.inne;"),
+    ("wired", "module.outer.module.inne.terraform_data.this",
+     "there is no module call module.outer.module.inne;"),
+    ("wired", _INNER, "must be absent"),
+    ("wired", "module.outer.terraform_data.plain", "must be absent"),
+    ("wired", "module.outer.module.inner.terraform_data.this", "must be absent"),
+    ("wired", "module.outer[0]",
+     "module.outer has no such index; the run has it with a string key"),
+    ("wired", 'module.outer["a"].module.inner[0]', "module.outer.module.inner has no such index"),
+    ("wired", 'module.outer["a"].terraform_data.plain[0]',
+     "module.outer.terraform_data.plain has no such index; the run has it without one"),
+    ("wired", 'module.outer["a"].module.inner.terraform_data.this["x"]',
+     "has no such index; the run has it with a number"),
+    ("wired", "module.outer.terraform_data", "is not an address"),
+    ("no_inner", "module.outer.module.inner",
+     "module.outer.module.inner is overridden in this run"),
+    ("no_inner", _INNER, "module.outer.module.inner is overridden in this run"),
+    ("no_off", "module.off", "module.off is overridden in this run"),
+    ("bare", 'module.outer["a"].terraform_data.plain', "module.outer is overridden in this run"),
+))
+def test_wiring_refuses_an_absent_address_that_shows_nothing(nested, run, address, words):
+    problems = nested_problems(nested, _ON + f"- run: {run}\n  absent: ['{address}']\n")
+    assert len(problems) == 1 and f"run {run}: " in problems[0] and words in problems[0], problems
+
+
+def test_wiring_follows_a_wrapper_to_the_modules_behind_it(nested):
+    problems = nested_problems(nested, "- run: wired\n  expect:\n    "
+                               'module.outer["a"].terraform_data.plain: {input: plain}\n')
+    assert [problem.partition("expect names nothing in ")[2] for problem in problems] == [
+        "module.off, which is called from aws/modules/queue",
+        "module.outer.module.inner, which is called from aws/modules/queue"], problems
+
+
+def test_run_item_keeps_no_more_than_the_wiring_test_reads(wired):
+    _, done = wired
+    assert [field.name for field in dataclasses.fields(done)] == ["runs", "modules"]
+    assert sorted(done.runs) == ["planned", "twice", "wired", "without_queue"]
+    ((file, resources),) = done.runs["wired"]
+    assert file == "tests/thing.tftest.hcl"
+    values, sensitive, unknown = resources["module.queue.terraform_data.this[0]"]
+    assert (values["input"], unknown) == ("queue", {})
+    for noise in ("provider_schemas", "resource_schemas", "@message"):
+        assert noise not in repr(done)
+
+
+def test_run_item_prints_no_plan_or_state_unless_asked(nested, tmp_path):
+    stubs.write_nested(tmp_path)
+    done = run_item(tmp_path / _NESTED)
+    assert done.runs is None
+    assert done.modules == nested[1].modules
+    assert sorted(done.modules) == ["off", "outer", "outer.inner"]
+
+
+def test_run_item_wants_the_list_of_module_calls(tmp_path):
+    item = stubs.write_nested(tmp_path / "catalog")
+    with pytest.raises(TerraformError, match="modules.json: is missing"):
+        harness._module_calls(tmp_path / "no-data", item)
+    (item / "main.tf").write_text('/* module "gone" {} */\n# module "gone" {}\n')
+    assert harness._module_calls(tmp_path / "no-data", item) == {}
+
+
+def _verbose(kind: str, **content) -> str:
+    return json.dumps({"type": kind, "@testfile": "tests/a.tftest.hcl", "@testrun": "a",
+                       kind: content})
+
+
+@pytest.mark.parametrize("line,words", (
+    (_verbose("test_state", state_format_version="2.0"), "format 2.0"),
+    (_verbose("test_plan", plan_format_version="2.0"), "format 2.0"),
+    (_verbose("test_state", root_module={}), "format None"),
+    (_verbose("test_state", state_format_version="1.0", root_module={"resources": [
+        {"address": "a.b", "values": {}}]}), "sensitive_values"),
+    (_verbose("test_plan", plan_format_version="1.2", resource_changes=[
+        {"address": "a.b", "change": {"after": {}}}]), "after_sensitive"),
+))
+def test_run_item_refuses_output_it_cannot_read(line, words):
+    with pytest.raises(TerraformError, match=words):
+        harness._read_test([line])
+
+
+def test_a_failed_run_never_prints_the_state():
+    lines = [_verbose("test_state", state_format_version="1.0", root_module={"resources": [
+        {"address": "a.b", "values": {"password": "hunter2"}, "sensitive_values": {}}]}),
+        json.dumps({"type": "test_run", "@message": '"a"... fail'})]
+    _, diagnostics, said, _ = harness._read_test(lines)
+    with pytest.raises(TerraformError) as caught:
+        harness._raise_if_failed(1, diagnostics, said, "it broke")
+    assert caught.value.problems == ['"a"... fail\nit broke']
 
 
 # ---- the catalog's items and the company ----
