@@ -42,6 +42,8 @@ resource "google_sql_database_instance" "this" {
     edition                     = "ENTERPRISE"
     availability_type           = var.high_availability ? "REGIONAL" : "ZONAL"
     deletion_protection_enabled = true
+    # Or the backup made by hand before a removal would go with the instance.
+    retain_backups_on_delete = true
     # The provider's default_labels do not reach this resource.
     user_labels = var.context.tags
     # The app connects directly, not through a Cloud SQL connector.

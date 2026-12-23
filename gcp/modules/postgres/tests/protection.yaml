@@ -1,0 +1,39 @@
+resources:
+  - google_project_service.this
+  - google_sql_database_instance.this
+  - google_sql_database.this
+  - google_sql_user.this
+  - google_project_iam_member.sign_in
+  - google_compute_address.this
+  - google_compute_forwarding_rule.this
+  - module.resource_name
+# A grant made again is the same grant, and an endpoint made again has the same name.
+no_create_before_destroy:
+  - google_project_iam_member.sign_in
+  - google_compute_address.this
+  - google_compute_forwarding_rule.this
+depends_on:
+  google_sql_database_instance.this: [google_project_service.this]
+  google_project_iam_member.sign_in: [google_project_service.this]
+  google_compute_address.this: [google_project_service.this]
+  google_compute_forwarding_rule.this: [google_project_service.this, google_sql_database_instance.this]
+refusals:
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}
+      name: api
+      size: small
+      subnet_id: projects/acme-network/regions/us-east1/subnetworks/apps
+      backup_days: 7
+      high_availability: false
+      client: {email: app@acme-orders-dev.iam.gserviceaccount.com}
+      extensions: [plpython3u]
+    says: ["extensions may hold pg_trgm and vector"]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}
+      name: api
+      size: small
+      subnet_id: projects/acme-network/regions/us-east1/subnetworks/apps
+      backup_days: 7
+      high_availability: false
+      client: {email: someone@acme.example}
+    says: ["client.email", "made for the app"]

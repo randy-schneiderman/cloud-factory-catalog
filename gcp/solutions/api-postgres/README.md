@@ -40,11 +40,14 @@ Built from [`container-service`](../../modules/container-service/README.md),
   | `DATABASE_AUTH` | `iam` |
 
 - **Sign in with an access token, not a password.** Get one for the app's own service account from
-  Google's client library, use it as the password, over TLS (`sslmode=require` or stricter), and
-  get a fresh one for every new connection. Do not use a Cloud SQL connector.
+  Google's client library, use it as the password, and get a fresh one for every new connection.
+  Use TLS with `sslmode=verify-ca` and the database's CA certificate, so that the token goes to this
+  database only. `sslmode=require` is the fallback: it does not check who answers. Do not use a
+  Cloud SQL connector.
   [How an app connects](../../modules/postgres/README.md#how-an-app-connects) has the steps.
 - Try again if the first sign-in is refused: a new right can take minutes to work.
-- Make its own tables. The database is empty, and only the app can sign in to it.
+- Make its own tables. The database is empty, and only the app can sign in to it. The app has Cloud
+  SQL's highest role there, and can probably make users with a password: don't.
 - Leave `PORT`, `K_SERVICE`, `K_REVISION` and `K_CONFIGURATION` out of `variables`: Cloud Run sets
   them, and the plan refuses them.
 
@@ -66,6 +69,9 @@ Each is `serviceAccount:`, `group:` or `user:` and an email, in lower case. They
 `roles/run.invoker` on this one service. `allUsers`, `allAuthenticatedUsers`, `domain:` and anything
 else are refused.
 
+The database's port, 5432, is open to everyone the company's network lets through to the subnet. TLS
+and the IAM sign-in keep others out.
+
 The network must also lead to `url`: its `run.app` name has to resolve to a private way to Google's
 APIs, which the network team sets up.
 
@@ -76,12 +82,27 @@ APIs, which the network team sets up.
 - The deploy identity needs some rights for the database's address. See
   [Rights the endpoint needs](../../modules/postgres/README.md#rights-the-endpoint-needs).
 
+## Changing it later
+
+- **Never change `name`.** A new name means a new, empty database and a new app. The old app is
+  deleted, the old database stays with its data, and the pipeline fails at it until the old `name` is
+  back. The new, empty database is then protected too, and has to be
+  [removed by hand](../../modules/postgres/README.md#removing-a-database-on-purpose).
+- `size` restarts the database, so it is away for some minutes. Changing `high_availability` may
+  interrupt it too. Pick a quiet time.
+- `subnet` moves the app and gives the database another address: the app is without it until both are
+  done.
+- `backup_days`, `callers`, `variables`, `port`, `health_path` and `image` leave the database running.
+- The region comes from the boundary and the PostgreSQL version from this item. No setting changes
+  either.
+
 ## Removing it
 
 The database is protected, so taking the item out of the app spec does not finish: the pipeline
 deletes the app and the database's address, and stops at the database, with the data safe. Ask the
-platform team first. They delete the database, as described
-[there](../../modules/postgres/README.md#removing-a-database-on-purpose); then take the item out.
+platform team **before** you take it out: they back up and delete the database first, and the order
+matters. [Removing a database on purpose](../../modules/postgres/README.md#removing-a-database-on-purpose)
+has the steps.
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from
 documentation or memory only.

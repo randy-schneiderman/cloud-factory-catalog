@@ -119,6 +119,11 @@ run "service" {
   }
 
   assert {
+    condition     = one(one(one(google_cloud_run_v2_service.this.template).containers).startup_probe).failure_threshold == 24 && one(one(one(google_cloud_run_v2_service.this.template).containers).startup_probe).period_seconds == 10
+    error_message = "the app must have four minutes to start"
+  }
+
+  assert {
     condition     = tomap({ for entry in one(one(google_cloud_run_v2_service.this.template).containers).env : entry.name => entry.value }) == tomap({ LOG_LEVEL = "info", DATABASE_AUTH = "iam" })
     error_message = "the app must get exactly the variables given"
   }

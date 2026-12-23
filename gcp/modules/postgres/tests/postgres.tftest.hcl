@@ -64,6 +64,14 @@ run "endpoint" {
   }
 }
 
+# The app has no connection name and no roles/cloudsql.client, so a connector could not work.
+run "direct" {
+  assert {
+    condition     = one(google_sql_database_instance.this.settings).connector_enforcement == "NOT_REQUIRED"
+    error_message = "a direct connection must be accepted"
+  }
+}
+
 run "sign_in" {
   assert {
     condition     = google_sql_user.this.type == "CLOUD_IAM_SERVICE_ACCOUNT" && google_sql_user.this.name == "acme-orders-dev-api@acme-orders-dev.iam" && output.user == "acme-orders-dev-api@acme-orders-dev.iam"
@@ -96,6 +104,11 @@ run "instance" {
   assert {
     condition     = google_sql_database_instance.this.name == "acme-orders-dev-api" && google_sql_database_instance.this.project == "acme-orders-dev" && google_sql_database_instance.this.region == "us-east1" && one(google_sql_database_instance.this.settings).edition == "ENTERPRISE"
     error_message = "the instance must be named by the pattern, in the boundary's project and region"
+  }
+
+  assert {
+    condition     = google_sql_database_instance.this.database_version == "POSTGRES_17"
+    error_message = "a new major version is a change for every database already there"
   }
 
   assert {
@@ -145,6 +158,12 @@ run "backups" {
   assert {
     condition     = one(one(google_sql_database_instance.this.settings).final_backup_config).enabled == true && one(one(google_sql_database_instance.this.settings).final_backup_config).retention_days == 30
     error_message = "a last backup must outlive the instance by 30 days"
+  }
+
+  # Or the backup made by hand before a removal goes with the instance.
+  assert {
+    condition     = one(google_sql_database_instance.this.settings).retain_backups_on_delete == true
+    error_message = "backups must outlive the instance"
   }
 }
 

@@ -22,8 +22,12 @@ database was made with, for the tests of a solution.
 - **No password.** `client` signs in by IAM, as `user`: its email without `.gserviceaccount.com`.
   Its `roles/cloudsql.instanceUser` covers the project, but it is a user on this instance only. The
   built-in `postgres` user has no password, so nobody can sign in as it.
+  The role has no condition that names the instance: Google documents one for connecting through
+  Cloud SQL's proxy, but not for signing in, and if it did not hold there nobody could sign in.
 - `user` has the role `cloudsqlsuperuser`. Without a role it could sign in and do nothing, and
   nobody could give it one from inside. It is Cloud SQL's highest role, not PostgreSQL's superuser.
+  **The app can probably make more users with it, ones with a password too**, and nothing here stops
+  that. Whoever knows such a password signs in without IAM.
 - **Backups** are daily and stay in the boundary's region. `backup_days + 1` of them are kept.
   Going back to any moment works for the last 7 days only, whatever `backup_days` is: this edition
   keeps no more.
@@ -40,15 +44,21 @@ connector or the Auth Proxy: those need the instance's connection name, a DNS na
 1. Ask the metadata server for an access token of the app's own service account. Google's
    client libraries do this. Ask for the scope `https://www.googleapis.com/auth/sqlservice.login`
    alone if the library lets you, so that the token is good for nothing else.
-2. Connect with the user `DATABASE_USER`, that token as the password and `sslmode=require` or
-   stricter.
+2. Connect with the user `DATABASE_USER`, that token as the password, and `sslmode=verify-ca` with
+   the instance's CA certificate. The app then sends its token only to this database. The
+   certificate is not a secret, and the app can get it through `variables`, under a name of your own:
+
+   ```sh
+   gcloud sql instances describe <instance> --project <project> --format="value(serverCaCert.cert)"
+   ```
+
+   When Google renews that CA, replace it. `verify-full` fails, because the certificate does not
+   name the address. As a fallback, `sslmode=require` encrypts, but does not check who answers.
 3. **Get a fresh token for every new connection.** One lasts about an hour. Connections that are
    already open stay open.
 
-`sslmode=require` encrypts but does not check who answers. To check, use `verify-ca` with the
-instance's CA certificate, which is not a secret:
-`gcloud sql instances describe <instance> --format="value(serverCaCert.cert)"`. The certificate
-does not name the address, so `verify-full` fails.
+**Who can reach port 5432:** everyone whose traffic the company's network lets through to the
+subnet. No firewall rule is made here. TLS and the IAM sign-in are what keeps others out.
 
 ## Removing a database on purpose
 
@@ -63,23 +73,56 @@ So taking the item out of the app spec is not enough. **The pipeline then delete
 database's address, and stops at the database.** The data is safe, but the app is down: put the item
 back and run the pipeline again, which makes both anew, perhaps with another address.
 
-A team asks the platform team, and someone with the right to do so:
+To remove it for good, a team asks the platform team. **Keep this order**: once the instance is gone,
+Terraform can't look up the database and user it still has in its state, and every plan of the app
+fails with error 404.
 
-1. Turns off the second and deletes the instance:
+1. Someone with the right to do so makes a backup, checks that it succeeded, and deletes the
+   database and its user while the instance is still there:
+
+   ```sh
+   gcloud sql backups create --instance <instance> --project <project>
+   gcloud sql backups list --instance <instance> --project <project>
+   gcloud sql databases delete app --instance <instance> --project <project>
+   gcloud sql users delete <DATABASE_USER> --instance <instance> --project <project>
+   ```
+
+   If Google refuses because the app still uses the database, do step 2 first, which deletes the
+   app and stops at the database. Then delete the database and the user, and go on with step 3.
+2. The team takes the item out of the app spec and runs the pipeline. It deletes the rest and
+   **fails, as it should,** at the instance: `deletion_protection is set to true`. Do not run it
+   between steps 1 and 2: it would make a new, empty database.
+3. Someone with the right to do so turns off the protection and deletes the instance:
 
    ```sh
    gcloud sql instances patch <instance> --project <project> --no-deletion-protection
    gcloud sql instances delete <instance> --project <project>
    ```
-2. Has the team take the item out of the app spec, and runs the pipeline. It finds the instance gone
-   and removes the rest. If the pipeline runs with the item still there, it makes a new, empty one.
+4. The team runs the pipeline again. It finds the instance gone and finishes without an error.
 
-A last backup is asked for and kept for 30 days. Check that it is there before you count on it. For
-up to a week Google may refuse a new instance of the same name: use another `name`.
+The backup of step 1 is the one that counts. It stays until someone deletes it
+(`retain_backups_on_delete`), and the daily ones stay for their usual time. Google also makes a last
+backup when the instance is deleted, kept for 30 days, but by then the instance is empty. For up to
+a week Google may refuse a new instance of the same name: use another `name`.
 
-Terraform never drops the database or its user on their own (`deletion_policy = "PREVENT"`). It
+**If the instance is already gone** and the plans fail with 404, someone who may change the app's
+state takes the two out of it, `<use>` being the item's name in the app spec, and runs the pipeline:
+
+```sh
+terraform state rm \
+  module.<use>.module.postgres.google_sql_database.this \
+  module.<use>.module.postgres.google_sql_user.this
+```
+
+Terraform never deletes the database or its user on their own (`deletion_policy = "PREVENT"`). It
 would do so before it reaches the instance and its protection. So the module can't be given another
 `client` either: the apply fails.
+
+## If the first creation fails
+
+Terraform then forgets the instance, so the next run makes it again. If Google kept the failed one,
+that run stops because the name is taken. Someone with the right to do so deletes it with the two
+commands of step 3 above, and picks another `name` if Google still holds this one.
 
 ## Rights the endpoint needs
 
@@ -91,8 +134,8 @@ results quote it:
 - `servicedirectory.namespaces.create`, `servicedirectory.namespaces.delete`,
   `servicedirectory.services.create` and `servicedirectory.services.delete` on the project. Google
   lists each endpoint in Service Directory, as the caller, and makes the namespace
-  `goog-psc-default` for the first in a region. `gcp/boundary` has to grant these four; without them
-  the apply stops at the forwarding rule
+  `goog-psc-default` for the first in a region. `gcp/boundary` grants these four, in the role
+  `factoryEndpointUser`
 
 ## Not proven live
 
@@ -105,13 +148,20 @@ secondary sources or memory only:
   probably covers it. Check this first in a live project. If it does not, the apply stops at the
   forwarding rule, with an error that names the permission.
 - The four Service Directory rights above.
-- That once the instance is deleted by hand, Terraform sees that its database and user are gone too.
+- The removal in the order above. It was tried with the real provider against a stand-in for Google's
+  API, up to a clean last run, and so were putting the item back halfway and the way out with
+  `state rm`. The `gcloud` commands themselves were not run, only the calls they should make.
+- That a backup made by hand outlives the instance, and that Google refuses to delete a database in
+  use.
+- Whether a condition on `roles/cloudsql.instanceUser` that names the instance holds for signing in.
+  If it does, add one.
 - That Cloud SQL accepts an endpoint made by this project in another project's network when only
   this project is on its list.
 - Signing in with a token over a direct connection, the token's scope, and what the certificate names.
 - That Cloud SQL gives an IAM user `cloudsqlsuperuser` when it is made.
 - That `vector` and `pg_trgm` need no database flag.
 - That deleting the instance makes the last backup, and where that is stored.
+- What `cloudsqlsuperuser` can do, such as making users with a password.
 - APIs, service accounts and grants take a while to work everywhere. A first apply can fail and
   succeed on a second, and an app's first sign-in can be refused for some minutes.
 
