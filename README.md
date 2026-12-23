@@ -124,20 +124,23 @@ kubernetes_version: ["1.31", "2.0"]
 
 A `*.tftest.hcl` cannot see lifecycle settings, the order of resources or the words of a refusal.
 List what your item relies on in its `tests/protection.yaml`, under that name only: another
-`protection.*` file there or in the item's folder fails. `foundation`, `account` and `boundary` must
-have one, with `resources` and `prevent_destroy`. Every other key is optional, and none may be
-empty:
+`protection.*` file there or in the item's folder fails, so give any other file another name.
+`foundation`, `account` and `boundary` must have one, with `resources` and `prevent_destroy`. Every
+other key is optional, and none may be empty:
 
 ```yaml
-# Every `resource` in the item's own .tf files, no more and no fewer. Data sources do not count.
-resources: [azurerm_subscription.this, azurerm_role_assignment.this]
+# Every `resource` and module call in the item's own .tf files, no more and no fewer. Data sources
+# do not count.
+resources: [azurerm_subscription.this, azurerm_role_assignment.this, module.definition_name]
 # `prevent_destroy = true`, written so in the resource's lifecycle block.
 prevent_destroy: [azurerm_subscription.this]
 # `create_before_destroy = true` there.
 create_before_destroy: [aws_organizations_policy_attachment.this]
 # Neither it nor anything that depends on it sets create_before_destroy.
 no_create_before_destroy: [google_storage_bucket_iam_member.audit_writer]
-# Each of these is in ignore_changes, or ignore_changes is `all`.
+# Exactly what the item's resources ignore. In an item with this file, any ignore_changes not
+# declared here fails, so leaving the key out says nothing is ignored. `ignore_changes = all` is
+# declared as [all].
 ignore_changes: {azurerm_private_endpoint.unregistered: [private_dns_zone_group]}
 # Directly or indirectly, by depends_on or by a reference.
 depends_on: {google_project_service.this: [google_org_policy_policy.guardrail]}
@@ -171,12 +174,13 @@ command shows lifecycle settings without both. So:
 - a called module is looked into only for `no_create_before_destroy`: every module call that
   depends on the resource is read, with the modules it calls. None of them may set
   create_before_destroy, and each source must be a local folder
-- `resources` does not list what a called module creates
+- `resources` lists a module call, not what the module creates, and `ignore_changes` does not look
+  into it
 - `reads_only` counts what a module call is given as read by a resource that refers to the call
 - a dependency that runs through a module's arguments does not count for `depends_on`, since the
   output you use may not depend on them. Name it in the resource's `depends_on`
 - `reads_only` counts a whole resource, as in `for_each = a.b`, as reading all of it
-- what is not listed is not checked, such as an `ignore_changes` that should not be there
+- apart from `resources` and `ignore_changes`, what is not listed is not checked
 
 That a lifecycle setting is there says nothing about what a cloud does with it.
 

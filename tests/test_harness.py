@@ -427,7 +427,6 @@ resource "terraform_data" "kept" {
   lifecycle {
     prevent_destroy       = true
     create_before_destroy = true
-    ignore_changes        = [input, triggers_replace["a.b"]]
   }
 }
 
@@ -436,6 +435,13 @@ resource "terraform_data" "last" {
   input    = "%{for x in [terraform_data.kept.id]}${x}%{endfor}"
 }
 """
+
+
+_IGNORING = _GUARDED.replace("""create_before_destroy = true
+""", """create_before_destroy = true
+    ignore_changes        = [input, triggers_replace["a.b"]]
+""")
+_IGNORED = """ignore_changes: {terraform_data.kept: [input, 'triggers_replace["a.b"]']}"""
 
 
 def protection_problems(tmp_path, rules: str, main_tf: str = _GUARDED, path: str = _ITEM,
@@ -463,10 +469,9 @@ def test_protections_that_hold_are_no_problem(tmp_path):
 prevent_destroy: [terraform_data.kept]
 create_before_destroy: [terraform_data.kept]
 no_create_before_destroy: [terraform_data.last]
-ignore_changes: {terraform_data.kept: [input, 'triggers_replace["a.b"]']}
 depends_on: {terraform_data.last: [terraform_data.kept, terraform_data.first]}
 reads_only: {terraform_data.last: {terraform_data.kept: [id]}}
-""") == []
+""" + _IGNORED, _IGNORING) == []
 
 
 @pytest.mark.parametrize("setting", (
@@ -494,11 +499,38 @@ def test_create_before_destroy_must_not_be_set(tmp_path, address):
                 "no_create_before_destroy", address, "terraform_data.kept")
 
 
-def test_ignored_changes_must_be_listed(tmp_path):
-    one_problem(tmp_path, "ignore_changes: {terraform_data.kept: [output]}",
-                "ignore_changes", "output")
+def test_a_declared_ignore_changes_must_be_there(tmp_path):
     one_problem(tmp_path, "ignore_changes: {terraform_data.first: [input]}",
-                "ignore_changes", "terraform_data.first")
+                "ignore_changes", "terraform_data.first", "input")
+    problems = protection_problems(tmp_path, "ignore_changes: {terraform_data.kept: [output]}",
+                                   _IGNORING)
+    assert sorted(problem.split(": ", 2)[2] for problem in problems) == [
+        "terraform_data.kept ignores changes of input, triggers_replace[a.b], which is not "
+        "declared here",
+        "terraform_data.kept must ignore changes of output"]
+
+
+@pytest.mark.parametrize("rules", (
+    "prevent_destroy: [terraform_data.kept]",
+    "ignore_changes: {terraform_data.kept: [input]}",
+))
+def test_an_undeclared_ignore_changes_is_found(tmp_path, rules):
+    problems = protection_problems(tmp_path, rules, _IGNORING)
+    assert problems and all(": ignore_changes: terraform_data.kept ignores changes of " in problem
+                            for problem in problems), problems
+    assert any("triggers_replace[a.b]" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("ignored,declared,holds", (
+    ("all", "[all]", True),
+    ("all", "[input]", False),
+    ("[input]", "[all]", False),
+    ("[]", None, True),
+))
+def test_ignoring_all_is_declared_as_all(tmp_path, ignored, declared, holds):
+    main_tf = f'resource "a_b" "c" {{\n  lifecycle {{\n    ignore_changes = {ignored}\n  }}\n}}\n'
+    rules = "resources: [a_b.c]" + (f"\nignore_changes: {{a_b.c: {declared}}}" if declared else "")
+    assert (protection_problems(tmp_path, rules, main_tf) == []) is holds
 
 
 @pytest.mark.parametrize("source,target", (
@@ -861,9 +893,12 @@ module "called" {
 
 
 def test_the_resources_are_listed_exactly(tmp_path):
-    assert protection_problems(tmp_path, "resources: [a_b.one, a_b.two]", _LISTED) == []
-    one_problem(tmp_path, "resources: [a_b.one]", "resources", "a_b.two", main_tf=_LISTED)
-    one_problem(tmp_path, "resources: [a_b.one, a_b.two, a_b.gone]", "resources", "a_b.gone",
+    every = "a_b.one, a_b.two, module.called"
+    assert protection_problems(tmp_path, f"resources: [{every}]", _LISTED) == []
+    one_problem(tmp_path, "resources: [a_b.one, module.called]", "resources", "a_b.two",
                 main_tf=_LISTED)
-    one_problem(tmp_path, "resources: [a_b.one, a_b.two, data.a_b.read]", "data.a_b.read",
+    one_problem(tmp_path, "resources: [a_b.one, a_b.two]", "resources", "module.called",
                 main_tf=_LISTED)
+    for extra in ("a_b.gone", "module.gone", "data.a_b.read"):
+        one_problem(tmp_path, f"resources: [{every}, {extra}]", "resources", extra,
+                    main_tf=_LISTED)

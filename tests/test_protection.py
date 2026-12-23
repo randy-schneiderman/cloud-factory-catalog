@@ -353,6 +353,11 @@ def _listed(tokens: list[str]) -> set[str]:
     return entries | {entry} - {""}
 
 
+def _entry(name: str) -> str:
+    """An entry of ignore_changes, however it is spaced and quoted."""
+    return "".join(name.split()).replace('"', "")
+
+
 # ---- protection.yaml ----
 
 # Nothing may be empty: an empty entry would look like a check and be none.
@@ -439,10 +444,12 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
         return False
 
     if "resources" in rules:
-        for address in sorted(set(module.resources) - set(rules["resources"])):
+        # A module call can bring resources of its own, so it is listed too.
+        made = {**module.resources, **module.modules}
+        for address in sorted(set(made) - set(rules["resources"])):
             problem("resources", f"{address} is not listed")
-        for address in sorted(set(rules["resources"]) - set(module.resources)):
-            problem("resources", f"the module has no resource {address}")
+        for address in sorted(set(rules["resources"]) - set(made)):
+            problem("resources", f"the module has no resource or module call {address}")
 
     for key in ("prevent_destroy", "create_before_destroy"):
         for address in rules.get(key, []):
@@ -464,14 +471,19 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
                     problem("no_create_before_destroy", f"{address}, which {call} depends on: "
                             f"{found}")
 
-    for address, names in rules.get("ignore_changes", {}).items():
-        if not known("ignore_changes", address):
-            continue
-        found = _lifecycle(module.resources[address], "ignore_changes")
-        missing = [name for name in names if "".join(name.split()).replace('"', "") not in
-                   {entry.replace('"', "") for entry in _listed(found)}]
-        if found != ["all"] and missing:
+    # What is ignored hides drift, so it must be declared exactly, also where nothing is.
+    declared = rules.get("ignore_changes", {})
+    for address in declared:
+        known("ignore_changes", address)
+    for address, block in module.resources.items():
+        found = _lifecycle(block, "ignore_changes")
+        found = {_entry(entry) for entry in (_listed(found) if found[:1] == ["["] else found)}
+        wanted = {_entry(name) for name in declared.get(address, [])}
+        if missing := sorted(wanted - found):
             problem("ignore_changes", f"{address} must ignore changes of {', '.join(missing)}")
+        if extra := sorted(found - wanted):
+            problem("ignore_changes", f"{address} ignores changes of {', '.join(extra)}, which is "
+                    "not declared here")
 
     blocks = module.blocks()
     for address, targets in rules.get("depends_on", {}).items():
