@@ -404,6 +404,8 @@ _NAME_SETTINGS = ("name", "bucket", "identifier", "service_name", "account_id", 
 _MAY_REPEAT = re.compile(r"(time|random)_.*|google_project_service|google_.*_iam_member")
 # Grants on gcp that take away access anyone else was given. aws_iam_policy is no grant.
 _REPLACES_ACCESS = re.compile(r"(google_.*_iam)_(binding|policy)")
+# Google gives these to everyone who can view the project. A binding without members takes that away.
+_LEGACY_BUCKET_ROLES = ("roles/storage.legacyBucketReader", "roles/storage.legacyObjectReader")
 
 
 def _name_rules(cloud: str, catalog: Path) -> tuple[set[str], tuple[str, ...]]:
@@ -447,6 +449,12 @@ def _any_true(value) -> bool:
     return bool(value)
 
 
+def _empties_a_legacy_role(resource: dict) -> bool:
+    after = resource["change"]["after"]
+    return (resource["type"] == "google_storage_bucket_iam_binding" and after.get("members") == []
+            and after.get("role") in _LEGACY_BUCKET_ROLES)
+
+
 def repeated_names(plan: dict, cloud: str, catalog: Path = CATALOG) -> list[str]:
     """What would clash in a plan that uses one item more than once, with the resources it is
     about: a name that resources of one type share, and resources that are the same in two uses.
@@ -459,6 +467,8 @@ def repeated_names(plan: dict, cloud: str, catalog: Path = CATALOG) -> list[str]
     for resource in plan.get("resource_changes", []):
         kind, address = resource["type"], resource["address"]
         if resource["mode"] != "managed":
+            continue
+        if _empties_a_legacy_role(resource):
             continue
         if grant := _REPLACES_ACCESS.fullmatch(kind):
             problems.append(f"{address}: takes away access that others were given; use "
