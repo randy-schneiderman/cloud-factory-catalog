@@ -1,0 +1,195 @@
+# What each part looks like is tested in its own module. Here: how they are joined.
+
+mock_provider "azurerm" {
+  source = "../../mocks"
+}
+
+variables {
+  context = {
+    boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "33333333-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
+    naming   = { pattern = "acme-orders-dev-{resource}" }
+    tags     = { app = "orders" }
+    network = {
+      id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev"
+      subnets = [
+        "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps",
+        "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers",
+        "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/data",
+      ]
+    }
+    guardrails = { public_ip = { value = "denied", enforced_by = "cloud" } }
+  }
+  image      = "registry.example.com/orders:1"
+  app_subnet = "containers"
+}
+
+run "sign_in" {
+  variables {
+    variables = { LOG_LEVEL = "info" }
+  }
+
+  assert {
+    condition = tomap(local.environment) == tomap({
+      LOG_LEVEL       = "info"
+      AZURE_CLIENT_ID = "77777777-7777-7777-7777-777777777777"
+      DATABASE_HOST   = "mockserver.postgres.database.azure.com"
+      DATABASE_NAME   = "app"
+      DATABASE_USER   = "acme-orders-dev-api"
+      DATABASE_AUTH   = "entra"
+    })
+    error_message = "the app must be told where its database is, and to sign in as its own identity with Entra ID"
+  }
+
+  assert {
+    condition     = output.url == "https://api.mock-00000000.eastus.azurecontainerapps.io" && output.database_host == "mockserver.postgres.database.azure.com" && output.database_name == "app" && output.service_identity == "88888888-8888-8888-8888-888888888888"
+    error_message = "the outputs must be those of the app, the database and the identity"
+  }
+
+  assert {
+    condition     = azurerm_resource_group.this.name == "acme-orders-dev-api" && azurerm_resource_group.this.location == "eastus" && azurerm_resource_group.this.tags == tomap({ app = "orders" })
+    error_message = "the group must follow the naming pattern and carry the tags"
+  }
+}
+
+# Every setting with a value that is no default. What reaches the modules is for tests/wiring.yaml.
+run "wiring" {
+  variables {
+    name              = "one"
+    image             = "registry.example.com/orders:2"
+    port              = 3000
+    health_path       = "/up"
+    size              = "large"
+    backup_days       = 20
+    high_availability = true
+    subnet            = "data"
+    variables         = { LOG_LEVEL = "info" }
+    private_dns_zones = {
+      "privatelink.postgres.database.azure.com" = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/dns/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com"
+    }
+  }
+
+  assert {
+    condition     = local.subnet_id == "${var.context.network.id}/subnets/data" && local.app_subnet_id == "${var.context.network.id}/subnets/containers"
+    error_message = "each subnet must be the one named"
+  }
+
+  assert {
+    condition     = azurerm_resource_group.this.name == "acme-orders-dev-one" && local.environment.DATABASE_USER == "acme-orders-dev-one"
+    error_message = "name must keep two uses apart"
+  }
+}
+
+run "first_subnet" {
+  command = plan
+
+  assert {
+    condition     = local.subnet_id == "${var.context.network.id}/subnets/apps"
+    error_message = "by default the database's address is in the network's first subnet"
+  }
+}
+
+# PostgreSQL cuts a name after 63 characters, and the identity's name is the database user.
+run "long_name" {
+  command = plan
+
+  variables {
+    context = {
+      boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "33333333-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
+      naming   = { pattern = "acme-orders-and-fulfilment-platform-for-the-wholesale-division-{resource}" }
+      tags     = {}
+      network = {
+        id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev"
+        subnets = [
+          "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps",
+          "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers",
+        ]
+      }
+    }
+  }
+
+  assert {
+    condition     = length(module.identity_name.value) <= 63
+    error_message = "the identity's name must fit a database user"
+  }
+}
+
+run "subnet" {
+  command = plan
+
+  variables {
+    app_subnet = "elsewhere"
+  }
+
+  expect_failures = [var.app_subnet]
+}
+
+run "unknown_subnet" {
+  command = plan
+
+  variables {
+    subnet = "elsewhere"
+  }
+
+  expect_failures = [var.subnet]
+}
+
+run "same" {
+  command = plan
+
+  variables {
+    subnet = "containers"
+  }
+
+  expect_failures = [var.subnet]
+}
+
+run "same_by_default" {
+  command = plan
+
+  variables {
+    app_subnet = "apps"
+  }
+
+  expect_failures = [var.subnet]
+}
+
+run "reserved" {
+  command = plan
+
+  variables {
+    variables = { DATABASE_HOST = "x" }
+  }
+
+  expect_failures = [var.variables]
+}
+
+# item.yaml cannot refuse it, since the rules for variables are the same on every cloud.
+run "reserved_client_id" {
+  command = plan
+
+  variables {
+    variables = { AZURE_CLIENT_ID = "x" }
+  }
+
+  expect_failures = [azurerm_resource_group.this]
+}
+
+run "ha" {
+  command = plan
+
+  variables {
+    high_availability = true
+  }
+
+  expect_failures = [var.size]
+}
+
+run "wired" {
+  command = plan
+
+  variables {
+    size = "huge"
+  }
+
+  expect_failures = [var.size]
+}

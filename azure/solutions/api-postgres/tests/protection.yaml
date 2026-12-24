@@ -1,0 +1,18 @@
+resources:
+  - azurerm_resource_group.this
+  - module.group_name
+  - module.identity_name
+  - module.identity
+  - module.postgres
+  - module.service
+refusals:
+  - set: {high_availability: true}
+    says: ["high_availability", "needs size medium or large"]
+  - set: {app_subnet: elsewhere}
+    says: ["app_subnet must be one of", "apps, containers"]
+  - set: {subnet: elsewhere}
+    says: ["subnet must be one of", "apps, containers"]
+  - set: {subnet: containers}
+    says: ["subnet must not be the same as app_subnet"]
+  - set: {variables: {AZURE_CLIENT_ID: x}}
+    says: ["AZURE_CLIENT_ID", "this item sets it"]
