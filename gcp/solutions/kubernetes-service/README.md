@@ -89,6 +89,10 @@ Each gets `roles/container.developer`. Google grants that on the project, so:
 - **It can run pods as the workload**, so it reaches `backend_storage` too.
 - Whoever gets code onto the runner has all of this.
 
+**The people the factory gives read access can read the project's logs, but not the data.**
+Your pods' output is in those logs. The bucket is closed to them. Reading it always needs sign-in, but
+it is not limited to the company network.
+
 ### Who else can act in the cluster
 
 | Who | What |
@@ -180,7 +184,7 @@ A public website needs an exception for `public_ip`. The cluster itself stays pr
 
 ## Removing it
 
-Google has no deletion protection for a cluster. `deletion_protection` stops Terraform only, and so
+Ask the platform team first. Google has no deletion protection for a cluster. `deletion_protection` stops Terraform only, and so
 the pipeline. No setting turns it off. So taking the item out of the app spec is not enough: **the
 workload loses its right to the bucket, the deployers lose theirs, and the pipeline stops at the
 cluster**, with the cluster, its nodes' account and the bucket still there. The app keeps running, but

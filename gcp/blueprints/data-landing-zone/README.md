@@ -63,8 +63,9 @@ curated tables, with grants for the identities you name to load, transform and r
   Without it, Google would let everyone with `roles/viewer` on the project read the tables and
   everyone with `roles/editor` write them. An entry added to the dataset by hand, an authorized view
   included, is removed by the next run.
-- **The people the factory gives read access can't read files or rows.** They see that the buckets
-  and tables exist. `object-store` takes the project's viewers off both buckets.
+- **The people the factory gives read access can read the project's logs, but not the data.**
+  They see that the buckets and tables exist, but no file and no row. `object-store` takes the
+  project's viewers off both buckets.
 - The project's owners and editors can still read and change the files, through Google's "legacy"
   owner roles on a bucket. The factory gives nobody `roles/editor`.
 - Anyone with a data role on the whole project reaches the data: the pipeline's deploy identity
@@ -98,11 +99,11 @@ queries for the other.
 
 ## Removing it
 
-**Taking the item out of the app spec does not finish, even when it holds no data.** The run stops
+Ask the platform team first. **Taking the item out of the app spec does not finish, even when it holds no data.** The run stops
 at the dataset, which is set never to be deleted by a run, before anything else is destroyed: the
 buckets and every grant stay. Put the item back and apply; nothing changes.
 
-To remove it on purpose, ask the platform team. Everything in it is then gone for good after the
+To remove it on purpose, the platform team helps. Everything in it is then gone for good after the
 recovery times above.
 
 1. Stop what writes to it, and copy out what you need.

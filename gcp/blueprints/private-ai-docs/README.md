@@ -120,12 +120,14 @@ from a document.
 | the app's logs | whatever the app writes, and the URL of each request | **everyone who may read the project**, for 30 days. The logs are stored in `global` unless the company set another place |
 | the documents bucket | the documents, old versions included | the app, each of `ingest_identities`, the deploy identity |
 | the database | the index, which holds the text of the documents, and whatever else the app writes | the app, and the deploy identity, which can run code as the app or export the database |
-| the database's log | the message of an error, which can quote a bad value. Neither the failed statement nor the details | **everyone who may read the project** |
+| the database's log | the message of an error, which can quote a bad value or, for a syntax error, a piece of the statement. Neither the whole statement nor the details | **everyone who may read the project** |
 | Google's cache in memory | parts of prompts, for up to 24 hours. Newer models may also have one on disk | nobody. The platform team can turn it off for the project |
 | Google's watch for abuse | prompts, in some cases, when the company has no invoiced billing account | Google. The company can ask for an exception |
 
-So never log prompts, answers or document text, and never put a question in a URL. The people the
-factory gives read access can read the logs, but cannot open the documents or the database.
+The project's owners can reach all of it too, and so can whoever of the platform team holds a role over
+the logs, the documents or the database.
+
+So never log prompts, answers or document text, and never put a question in a URL. **The people the factory gives read access can read the project's logs, but not the data.**
 
 **Whoever controls the app's pipeline can reach the documents and the database**, since they decide what
 the deploy identity runs. So protect the app's repository as you would the documents.
@@ -139,6 +141,7 @@ to steer the model, so do not let an answer decide what the app may do.
 
 ## Documents
 
+- Reading them always needs sign-in, but the bucket is not limited to the company network.
 - The app only reads them, and **the bucket starts empty. A team can load it only through a service that
   it names**, which may then read, add, replace and delete documents:
 

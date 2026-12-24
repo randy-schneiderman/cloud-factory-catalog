@@ -50,7 +50,8 @@ Built from [`container-service`](../../modules/container-service/README.md),
   SQL's highest role there, and can probably make users with a password: don't.
 - Handle database errors itself. The database's log, which everyone who may read the project can read,
   holds neither the failed statement nor the details; the driver gives the app both. The message can still
-  quote a bad value, so send values as bound parameters, never written into the SQL.
+  quote a bad value, and a syntax error a piece of the statement, so send values as bound parameters,
+  never written into the SQL.
   [Finding errors](../../modules/postgres/README.md#finding-errors) says more.
 - Come as an image for `linux/amd64`, in Artifact Registry or public on Docker Hub. For a repository in
   another project, its owner grants Cloud Run's service agent `roles/artifactregistry.reader` there.
@@ -82,6 +83,13 @@ and the IAM sign-in keep others out.
 The network must also lead to `url`: its `run.app` name has to resolve to a private way to Google's
 APIs, which the network team sets up.
 
+## Who can see what
+
+**The people the factory gives read access can read the project's logs, but not the data.**
+That includes the app's log and the database's. They see the service and its variables too, so no
+secret goes there. The project's owners, and whoever of the platform team holds a role over the data,
+can reach the database.
+
 ## Before you use it
 
 - The network needs a subnet in the boundary's region, with free addresses for the app's instances
@@ -109,5 +117,7 @@ item comes out of the app spec before anything else is done. That run deletes th
 the database, with the data safe. The rest, and why the order matters, is in
 [Removing a database on purpose](../../modules/postgres/README.md#removing-a-database-on-purpose).
 
-Not proven live. The tests use a simulated provider; each module's README lists what is known from
-documentation or memory only.
+## Not proven live
+
+The tests use a simulated provider; each module's README lists what is known from documentation or
+memory only. The [checklist](../../README.md#what-a-live-test-must-prove) puts it in order.

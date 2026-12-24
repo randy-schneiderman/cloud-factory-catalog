@@ -69,6 +69,13 @@ Identity-Aware Proxy, `roles/iap.tunnelResourceAccessor` for this VM. The networ
 allow SSH in the host project, for example from Identity-Aware Proxy's range `35.235.240.0/20`.
 This item makes no firewall rule.
 
+## Who can see what
+
+**The people the factory gives read access can read the project's logs, but not the data.**
+Here the data is what is on the disk, in its snapshots and in its backups. They do see the VM's
+settings, `cloud_init` included. The project's owners, the deploy identity and whoever of the platform
+team holds a role over disks or backups can get at the data.
+
 ## Setting the machine up
 
 `cloud_init` is a script, starting with `#!`, or a cloud-config, starting with the line
@@ -229,4 +236,6 @@ from its documentation or from memory only:
   backup plan. Check it in the console.
 - Whether cloud-init runs the script again on a VM restored from a backup, and that the restore
   command's `--metadata` keeps it from doing so.
+- That the schedule's snapshots carry the labels.
+- That people with read access can't get at what is on the disk, in a snapshot or in a backup.
 - The grants and restore steps, none of which has been run.

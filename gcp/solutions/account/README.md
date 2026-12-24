@@ -133,7 +133,7 @@ nothing else.
   keeps its own copy.
 
 Google writes Data Access logs only for services where they are turned on, and this module turns on
-none. Logs from before the sink are not sent.
+none. BigQuery's are always on. Logs from before the sink are not sent.
 
 ## Network
 
@@ -184,5 +184,7 @@ Google's APIs only. From documentation, not from a real organization:
   shows a change.
 - Whether `public_ip` = `denied` also stops Private Service Connect endpoints. They are internal, so
   it should not.
-- That the two permissions of `factoryBillingReader` are enough to see costs.
+- That the two permissions of `factoryBillingReader` are enough to see costs, and that the custom role
+  can be made though this module does not enable the IAM API in the project.
+- That BigQuery writes Data Access logs without being asked to.
 - Everything under "What `public_ip` = `denied` blocks" and in the lists of what stays open.
