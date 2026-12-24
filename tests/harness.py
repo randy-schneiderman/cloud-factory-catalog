@@ -213,6 +213,30 @@ def _cache_lock():
         yield
 
 
+@contextmanager
+def _own_lock_file(folder: Path):
+    """Terraform keeps its lock file in the item's folder, and stops with an unknown provider if the
+    file goes during a command. So whoever checks the item last removes it: each check holds the
+    folder, and only one that is alone may delete. An old file would hold on to old versions."""
+    def delete_if_alone() -> None:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        (folder / ".terraform.lock.hcl").unlink(missing_ok=True)
+
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        delete_if_alone()
+        fcntl.flock(held, fcntl.LOCK_SH)
+        try:
+            yield
+        finally:
+            delete_if_alone()
+    finally:
+        os.close(held)
+
+
 def _init(cwd: Path, data_dir: Path) -> None:
     with _cache_lock():
         _messages(run_terraform(cwd, data_dir, "init", "-backend=false", "-input=false", "-json",
@@ -308,15 +332,12 @@ def _read_test(lines):
 def run_item(folder: Path, wiring: bool = False) -> ItemRun:
     """Check one item the way its author does: format, `init`, `validate` and its own tests. With
     `wiring`, also keep what each run planned or applied, which costs time and memory."""
-    lock_file = folder / ".terraform.lock.hcl"
     with tempfile.TemporaryDirectory() as data:
         done = run_terraform(folder, Path(data), "fmt", "-check", "-recursive", "-no-color")
         if done.returncode:
             raise TerraformError([f"{file}: is not formatted; run terraform fmt"
                                   for file in done.stdout.splitlines()] or [done.stderr.strip()])
-        # A lock file left behind would hold on to old provider versions.
-        lock_file.unlink(missing_ok=True)
-        try:
+        with _own_lock_file(folder):
             _init(folder, Path(data))
             done = run_terraform(folder, Path(data), "validate", "-json")
             _raise_if_failed(done.returncode, json.loads(done.stdout)["diagnostics"], [],
@@ -329,8 +350,6 @@ def run_item(folder: Path, wiring: bool = False) -> ItemRun:
             with open(output, encoding="utf-8") as lines:
                 passed, diagnostics, said, runs = _read_test(lines)
             _raise_if_failed(done.returncode, diagnostics, said, done.stderr)
-        finally:
-            lock_file.unlink(missing_ok=True)
     if not passed:
         raise TerraformError([f"{folder.name}: no test ran; add one to tests/*.tftest.hcl"])
     return ItemRun(runs if wiring else None, modules)
