@@ -1,0 +1,33 @@
+name: Tag release
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full ID of the tested commit
+        required: true
+        default: 0dbea888dac4fde0fee8896b6831c0409c2220ce
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+      - name: Tag every item that has no tag for its version
+        run: |
+          set -euo pipefail
+          new=()
+          for f in */*/*/item.yaml; do
+            tag="$(sed -n 's/^item: //p' "$f")/v$(sed -n 's/^version: //p' "$f")"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "exists: $tag"
+            else
+              git tag "$tag"
+              new+=("refs/tags/$tag")
+            fi
+          done
+          if [ "${#new[@]}" -gt 0 ]; then git push origin "${new[@]}"; fi
+          echo "Made ${#new[@]} tags."
