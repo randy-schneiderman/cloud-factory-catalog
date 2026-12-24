@@ -232,7 +232,9 @@ Each solution and blueprint for teams is used twice in one boundary, with the se
 - a resource has exactly the same settings in both uses. If it has no name, put the name in its
   description
 - the item has a `google_*_iam_binding` or `google_*_iam_policy`, which takes away access that
-  others were given. Use `google_*_iam_member`. `names.yaml` cannot exempt these
+  others were given. Use `google_*_iam_member`. `names.yaml` cannot exempt these. One use is allowed:
+  a `google_storage_bucket_iam_binding` without members, on `roles/storage.legacyBucketReader` or
+  `roles/storage.legacyObjectReader`, which keeps the project's viewers out of a bucket
 
 Not checked:
 
