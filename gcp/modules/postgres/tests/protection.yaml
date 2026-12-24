@@ -17,6 +17,9 @@ depends_on:
   google_project_iam_member.sign_in: [google_project_service.this]
   google_compute_address.this: [google_project_service.this]
   google_compute_forwarding_rule.this: [google_project_service.this, google_sql_database_instance.this]
+# Google refuses to point an endpoint at another database, so a new instance gets a new one.
+replace_triggered_by:
+  google_compute_forwarding_rule.this: [google_sql_database_instance.this.psc_service_attachment_link]
 refusals:
   - set:
       context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}

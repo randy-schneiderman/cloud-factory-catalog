@@ -63,6 +63,9 @@ when the policy is created.
   `'module.foundation.aws_organizations_policy.this["old"]'` and
   `'module.foundation.aws_organizations_policy_attachment.this["old"]'` to `...this["new"]`, with
   `terraform state mv`. Not proven live.
+  - Where the place already has nine policies, only the second way works: the plan refuses a tenth, so
+    the new name can't be added before the old one is removed. Move the two addresses first, then change
+    the name in the company spec and apply, with no other run in between: it is updated in place.
 - **In 0.1.0 a place cannot be renamed or removed through the pipeline.** Every OU has
   `prevent_destroy`, so the plan stops, on purpose, before any policy is touched. A route through
   the pipeline is planned.

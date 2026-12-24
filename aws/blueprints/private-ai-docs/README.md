@@ -1,4 +1,4 @@
-# aws/private-ai-docs
+# private-ai-docs
 
 An app that answers questions about your own documents. The app runs on ECS Fargate behind an internal load
 balancer. An Amazon Bedrock knowledge base cuts the documents of a private S3 bucket into pieces, turns each

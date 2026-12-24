@@ -157,7 +157,7 @@ A restored machine starts the same services as the old one. If that one still ru
    the staging account and the vault's managed identity. Do not give it a public address: the policy
    refuses one.
 2. Copy the data off over the company network, then delete the restored machine, its disk and its
-   interface. The account's policy refuses to delete any virtual machine, so it needs
+   interface. The account's policy refuses to delete any virtual machine but those of an AKS cluster, so it needs
    [an exemption of its own](../account/README.md#deleting-what-holds-data). It has no security group or identity of this item, and nothing backs it up.
 
 **Do not choose "Replace existing".** The machine's disk would get another name, and every later

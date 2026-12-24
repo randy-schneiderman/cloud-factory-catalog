@@ -1,4 +1,4 @@
-# aws/data-landing-zone
+# data-landing-zone
 
 A place for incoming data: a landing bucket, a curated bucket, Glue databases for the tables and
 Athena to query them, for the IAM roles you name.
