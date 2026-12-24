@@ -1,27 +1,30 @@
 # Every resource and module call: one more grant would not be seen by the tests.
 resources:
-  - google_project_service.bigquery
+  - google_project_service.this
   - google_storage_bucket_iam_member.ingest_landing
   - google_storage_bucket_iam_member.transform_landing
+  - google_storage_bucket_iam_member.transform_landing_bucket
   - google_storage_bucket_iam_member.transform_curated
+  - google_storage_bucket_iam_member.transform_curated_bucket
+  - google_storage_bucket_iam_member.reader_curated
   - google_project_iam_member.jobs
   - google_bigquery_dataset.curated
   - module.dataset_name
   - module.landing
   - module.curated
-  - module.ingest
-  - module.transform
-  - module.reader
 # A new name, which would replace the dataset and the buckets, is refused at plan time.
 prevent_destroy: [google_bigquery_dataset.curated]
 # A removal destroys the dataset first and stops at its deletion_policy, so it must depend on all
-# else: then no grant, identity or bucket is touched.
+# else: then no grant or bucket is touched.
 depends_on:
   google_bigquery_dataset.curated:
-    - google_project_service.bigquery
+    - google_project_service.this
     - google_project_iam_member.jobs
     - google_storage_bucket_iam_member.ingest_landing
     - google_storage_bucket_iam_member.transform_landing
+    - google_storage_bucket_iam_member.transform_landing_bucket
     - google_storage_bucket_iam_member.transform_curated
+    - google_storage_bucket_iam_member.transform_curated_bucket
+    - google_storage_bucket_iam_member.reader_curated
     - module.landing
     - module.curated

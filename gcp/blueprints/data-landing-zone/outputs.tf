@@ -10,5 +10,5 @@ output "curated_storage" {
 
 output "warehouse" {
   description = "The curated dataset, as projects/<project>/datasets/<dataset>."
-  value       = google_bigquery_dataset.curated.id
+  value       = "projects/${google_bigquery_dataset.curated.project}/datasets/${google_bigquery_dataset.curated.dataset_id}"
 }

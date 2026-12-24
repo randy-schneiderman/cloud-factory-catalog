@@ -7,6 +7,9 @@ curated tables, each with an identity that may do one thing.
 |---|---|---|
 | `name` | keeps two uses in one boundary apart | `data` |
 | `archive_after_days` | move files in landing to `ARCHIVE` this many days after they are written, 30 to 3650 | 90 |
+| `ingest_identities` | gcp only: service accounts that add files to landing | none |
+| `transform_identities` | gcp only: service accounts that read landing, write curated files and tables and run jobs | none |
+| `reader_identities` | gcp only: who reads curated files and tables and runs jobs | none |
 
 | Output | Meaning |
 |---|---|
@@ -20,42 +23,50 @@ curated tables, each with an identity that may do one thing.
   30 days of soft delete. Only landing has the move to `ARCHIVE`. No current file expires.
 - One dataset, in the boundary's region. Its ID is the naming pattern with `<name>-curated`, `-`
   written as `_`. [`names`](../../modules/names/README.md) makes it.
-- Three service accounts from [`workload-identity`](../../modules/workload-identity/README.md),
-  without keys, named after `<name>-ingest`, `<name>-transform` and `<name>-read`:
+- Grants to the identities you name. It makes no identity of its own.
 
-| Identity | Landing bucket | Curated bucket | Dataset | On the project |
+| Named in | Landing bucket | Curated bucket | Dataset | On the project |
 |---|---|---|---|---|
-| ingest | adds files: `roles/storage.objectCreator`. It cannot read, replace or delete them | nothing | nothing | nothing |
-| transform | reads: `roles/storage.objectViewer` | reads and writes files: `roles/storage.objectUser` | reads and writes tables: data editor (`WRITER`) | `roles/bigquery.jobUser` |
-| reader | nothing | nothing | reads tables: data viewer (`READER`) | `roles/bigquery.jobUser` |
+| `ingest_identities` | adds files: `storage.objectCreator`. It cannot read, replace or delete them | nothing | nothing | nothing |
+| `transform_identities` | reads: `storage.objectViewer`, `storage.bucketViewer` | reads and writes files: `storage.objectUser`, `storage.bucketViewer` | reads and writes tables: data editor (`WRITER`) | `bigquery.jobUser` |
+| `reader_identities` | nothing | reads files: `storage.objectViewer` | reads tables: data viewer (`READER`) | `bigquery.jobUser` |
 
 `jobUser` lets an identity run queries and loads, at the project's cost. It gives no data.
+`bucketViewer` is for load jobs, which also read the bucket's own settings.
 
-- It enables the BigQuery API, and through the modules the Storage, IAM and Resource Manager APIs.
+- It enables the BigQuery and Resource Manager APIs, and through the modules the Storage API.
+- The buckets and the dataset are encrypted with Google's own keys.
 
-A service account ID is cut to 30 characters, so a long one ends in a hash. Another use in the
-boundary named, say, `data-read` would ask for the same account as this item's reader: the second
-one fails to apply.
+## Naming who may use it
+
+**All three lists are empty by default, so nobody can load or query until someone is named.**
+
+- `ingest_identities` and `transform_identities` take `serviceAccount:<email>` only: no person gets
+  write access.
+- `reader_identities` also takes `group:` and `user:`. `allUsers`, `allAuthenticatedUsers` and
+  `domain:` are refused.
+- Another item's `service_identity` output is a bare e-mail: `serviceAccount:` goes before it, and
+  the e-mail is written out, since an output can't be wired into a list.
+- An account must exist before it is named, or the apply fails. The same one may be in two lists.
 
 ## Before you use it
 
-- **Nothing can act as these identities yet.** The deploy identity cannot change who may use a
-  service account. The platform team attaches one to a workload in the project, or grants
-  `roles/iam.serviceAccountUser` or `roles/iam.serviceAccountTokenCreator` on it to who needs it.
-- A file that lands again under the same name is refused, since ingest cannot replace one.
+- Whoever only ingests can't replace a file, so one that lands again under the same name is refused.
 - A file in `ARCHIVE` can still be read at once, but reading costs more, and Google charges for 365
   days even if it is deleted sooner.
+- Read tables with query jobs. The BigQuery Storage Read API, which some libraries use to fetch
+  results, needs `roles/bigquery.readSessionUser`, which is not granted.
 
 ## Who else can reach the data
 
 - **The dataset's list is the whole list.** It holds the project's owners, transform and reader.
   Without it, Google would let everyone with `roles/viewer` on the project read the tables and
-  everyone with `roles/editor` write them. So **the people the factory gives read access cannot
-  query the data.** An entry added to the dataset by hand, an authorized view included, is removed
-  by the next run.
-- **They can likely read the files, though.** Google gives a new bucket's content to the project's
-  viewers, editors and owners through its "legacy" bucket roles. `object-store` adds no grant that
-  removes them, and this item cannot.
+  everyone with `roles/editor` write them. An entry added to the dataset by hand, an authorized view
+  included, is removed by the next run.
+- **The people the factory gives read access can't read files or rows.** They see that the buckets
+  and tables exist. `object-store` takes the project's viewers off both buckets.
+- The project's owners and editors can still read and change the files, through Google's "legacy"
+  owner roles on a bucket. The factory gives nobody `roles/editor`.
 - Anyone with a data role on the whole project reaches the data: the pipeline's deploy identity
   (`roles/storage.admin`, `roles/bigquery.admin`), and whoever the platform team grants such a
   role, `roles/storage.objectViewer` or `roles/bigquery.dataEditor` included.
@@ -82,7 +93,7 @@ nothing changes.
 
 **Taking the item out of the app spec does not finish, even when it holds no data.** The run stops
 at the dataset, which is set never to be deleted by a run, before anything else is destroyed: the
-buckets, the identities and every grant stay. Put the item back and apply; nothing changes.
+buckets and every grant stay. Put the item back and apply; nothing changes.
 
 To remove it on purpose, ask the platform team. Everything in it is then gone for good after the
 recovery times above.
@@ -91,24 +102,26 @@ recovery times above.
 2. Delete the dataset by hand: `bq rm -r -d PROJECT:DATASET`.
 3. Empty both buckets, old versions included:
    `gcloud storage rm --all-versions "gs://BUCKET/**"`.
-4. Take the item out and run the pipeline. It removes the grants, identities and buckets. The APIs
+4. Take the item out and run the pipeline. It removes the grants and buckets. The APIs
    stay on.
 
 A run between steps 2 and 4 with the item still in the spec makes the dataset anew, empty: delete
-it again. If a bucket still holds something at step 4, the run stops there with the grants and
-identities already removed: empty it and run again.
+it again. If a bucket still holds something at step 4, the run stops there with the grants already
+removed: empty it and run again.
 
 ## Not proven live
 
 The tests use a simulated provider. The real provider was also run against a local stand-in for
-Google's APIs, with no call to Google: the apply and a second plan with no change, a new
-`archive_after_days`, a new `name`, removing the item with and without data, and deleting the
-dataset or a bucket by hand. The stand-in answers as we think Google does. From Google's
-documentation or from memory only:
+Google's APIs, with no call to Google: the apply and a second plan with no change, the lists, an
+entry named twice or in all three included, a new `archive_after_days`, a new `name`, removing the
+item, and deleting the dataset or a bucket by hand. The stand-in answers as we think Google does.
+From Google's documentation or from memory only:
 
-- What Google's default entries on a dataset and a bucket give, the legacy bucket roles included.
-- That Google takes this list of entries with project owners as the only owner, and adds none of
-  its own.
+- That a load job needs `storage.buckets.get` on the bucket it loads from, as Google's loading pages
+  say, and that `storage.bucketViewer`, a role Google marks as beta, holds it.
+- What Google's default entries on a dataset give.
+- That Google takes this list of entries with project owners as the only owner, adds none of its
+  own, and keeps each entry as written.
 - That a dataset with tables, and a bucket with files, refuse to be deleted.
 - A grant to a service account made just before may fail, since Google takes a while to see it. Run
   the pipeline again.
