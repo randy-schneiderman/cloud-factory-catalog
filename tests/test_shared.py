@@ -134,8 +134,11 @@ def _variable_default(workdir, name):
 def test_defaults_equal_the_table(cloud, item):
     folder, doc = _find(cloud, item)
     shared = SHARED[item]["settings"]
-    # A shared setting has the table's default; one of this cloud alone, its own in item.yaml.
-    expected = {name: schema.get("default", _NO_DEFAULT) for name, schema in shared.items()}
+    # A shared setting has the table's default; one of this cloud alone, its own in item.yaml. One
+    # that is optional without a default is null, or Terraform would ask for it.
+    required = SHARED[item]["required"]
+    expected = {name: schema.get("default", _NO_DEFAULT if name in required else None)
+                for name, schema in shared.items()}
     expected.update({name: schema["default"]
                      for name, schema in doc["settings"].get("properties", {}).items()
                      if name not in shared and "default" in schema})
