@@ -180,8 +180,29 @@ workflow brings one. One apply does it all, in this order:
 5. put the lock back, and wait a minute
 6. give the role back
 
-So the pipeline never has its role while the lock is off. **If a step fails, the lock is still on or the
-role is gone.** Apply again: it goes on from there. Until that succeeds the team cannot deploy.
+**If a step fails, the lock is still on or the role is gone.** Apply again: it goes on from there, unless
+[the run stopped half way through making the lock or the role](#a-run-that-stopped-half-way). Until an
+apply succeeds the team cannot deploy.
+
+No run of this module has the lock off while the pipeline has its role, **if the job that applies it keeps
+two rules**. The module cannot keep them itself: it does not see a role that is not in its state, so the
+next change would lift the lock with that role on.
+
+- A new `deploy_subject` is applied only after the last boundary apply succeeded.
+- Before each apply, the job looks for a `factory-deploy-<boundary.id>` role assignment that is not in the
+  state, deletes it and waits ten minutes.
+
+**When somebody deleted the lock**, the pipeline keeps its role until the next run. That run keeps the
+order above when something under the lock changes. A lock found missing without any other change is just
+put back. **Then check the identity's federated credentials for one the factory did not make**: without the
+lock, the pipeline could have added its own.
+
+```sh
+az identity federated-credential list --subscription <cloud_id> \
+  --resource-group factory-<boundary.id> --identity-name factory-deploy --output table
+```
+
+There is one, `github`.
 
 - [Pause the team's deploys](../../README.md#change-what-is-under-the-lock) first. One that is running fails
   halfway.
@@ -197,6 +218,32 @@ role is gone.** Apply again: it goes on from there. Until that succeeds the team
 
 A tenant holds at most 5,000 custom roles, so 2,500 boundaries.
 
+## A run that stopped half way
+
+Terraform records the lock about two minutes after Azure made it, and the role only after waiting for
+Azure to copy it everywhere. A run that is cancelled or runs out of time in between leaves a lock or a
+role that Terraform does not know, and every retry fails with "already exists". So give the job 30 minutes
+or more. **Neither fix below was tried on Azure**, and the commands are untested.
+
+**The lock already exists:**
+
+1. See that the `factory-deploy-<boundary.id>` role assignment is gone, and has been for ten minutes. The
+   subscription's activity log shows when it was removed; if in doubt, wait ten minutes.
+2. Import the lock into the module's `azurerm_management_lock.factory`, or delete it. Then apply. Its ID is
+   `/subscriptions/<cloud_id>/resourceGroups/factory-<boundary.id>/providers/Microsoft.Authorization/locks/factory`.
+
+```sh
+az role assignment list --subscription <cloud_id> --assignee <deploy_as> --output table
+az lock delete --subscription <cloud_id> --resource-group factory-<boundary.id> --name factory
+```
+
+**The role already exists:** delete that role assignment, and apply. **Never delete the lock first.**
+
+```sh
+az role assignment delete --subscription <cloud_id> --assignee <deploy_as> \
+  --role factory-deploy-<boundary.id> --scope /subscriptions/<cloud_id>
+```
+
 ## Not proven live
 
 The tests use a simulated provider, and the real one was run against a local stand-in for Azure only.
@@ -206,6 +253,7 @@ From Microsoft's documentation, not from a real tenant:
   state with Entra ID
 - that Azure accepts the condition. If it is refused, the apply fails and nothing is handed on
 - that ten minutes are enough for a removed role, and a minute for a new lock
+- the two fixes for [a run that stopped half way](#a-run-that-stopped-half-way)
 - that the lock on the group does not stop the role on the subscription from being removed
 - that subnets can still be joined under the network team's delete lock
 - that the exclusions stop everything in the table, and what Azure's own roles hold. Microsoft can change

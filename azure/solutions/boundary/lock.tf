@@ -5,8 +5,9 @@
 #
 #   role removed, wait, lock removed, change, lock, wait, role given
 #
-# Whatever step fails, the lock is still on or the role is gone, and the next apply goes on from there.
-# That needs each of these to be deleted before it is made again: no create_before_destroy.
+# A step that fails leaves the lock on or the role gone. That needs each of these to be deleted before it
+# is made again: no create_before_destroy. A lock or role that a stopped run made but did not record must
+# be put right by hand: see the README.
 
 # Replaced when what this module is given for the group changes.
 resource "terraform_data" "trusted" {
@@ -43,6 +44,9 @@ resource "azurerm_management_lock" "factory" {
 }
 
 # Azure can take ten minutes to act on a role that was removed. A new lock needs a moment too.
+#
+# The changes that replace the lock are listed here again: replacing a lock is not the only way to get
+# one. When somebody deleted it, Terraform only creates it, and that replaces nothing.
 resource "time_sleep" "role_removed" {
   create_duration  = "60s"
   destroy_duration = "10m"
@@ -50,6 +54,11 @@ resource "time_sleep" "role_removed" {
   depends_on = [azurerm_management_lock.factory]
 
   lifecycle {
-    replace_triggered_by = [azurerm_management_lock.factory]
+    replace_triggered_by = [
+      azurerm_management_lock.factory,
+      terraform_data.trusted,
+      azurerm_storage_account.state,
+      azurerm_storage_container.state,
+    ]
   }
 }

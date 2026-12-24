@@ -134,7 +134,8 @@ resource "azurerm_role_assignment" "deploy" {
   depends_on = [time_sleep.role_removed]
 
   lifecycle {
-    replace_triggered_by = [time_sleep.role_removed]
+    # The trust too: the role goes before it changes, even if the wait is not in the state.
+    replace_triggered_by = [time_sleep.role_removed, terraform_data.trusted]
   }
 }
 
