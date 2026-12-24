@@ -58,6 +58,12 @@ run "private" {
     error_message = "the only way in is port 5432 from the client's security group"
   }
 
+  # A rule written into the group itself would not show above.
+  assert {
+    condition     = length(aws_security_group.this.ingress) == 0
+    error_message = "no other way in"
+  }
+
   assert {
     condition = (
       aws_db_subnet_group.this.subnet_ids == toset(["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5061728"])
@@ -128,8 +134,18 @@ run "secret" {
 
 run "small" {
   assert {
-    condition     = aws_db_instance.this.instance_class == "db.t4g.small" && aws_db_instance.this.engine == "postgres"
-    error_message = "small"
+    condition     = aws_db_instance.this.instance_class == "db.t4g.small" && aws_db_instance.this.engine == "postgres" && aws_db_instance.this.engine_version == "17"
+    error_message = "small, on PostgreSQL 17"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.storage_type == "gp3" && aws_db_instance.this.allocated_storage == 20 && aws_db_instance.this.max_allocated_storage == 200
+    error_message = "storage starts at 20 GB and grows to 200 GB"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.apply_immediately == false
+    error_message = "a change that restarts the database waits for the maintenance window"
   }
 }
 

@@ -16,7 +16,7 @@
               - {name: LOG_LEVEL, value: debug}
     module.service.aws_lb_target_group.this:
       health_check: [{path: /ready}]
-    module.service.aws_lb_listener.this:
+    module.service.aws_lb_listener.this["HTTPS"]:
       port: 443
       protocol: HTTPS
       certificate_arn: arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000

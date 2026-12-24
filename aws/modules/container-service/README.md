@@ -28,7 +28,7 @@ boundary:
 
 | Role | Rights |
 |---|---|
-| `<name>-exec` | AWS's `AmazonECSTaskExecutionRolePolicy`: pull images from ECR, write logs |
+| `<name>_exec` | AWS's `AmazonECSTaskExecutionRolePolicy`: pull images from ECR, write logs |
 | `<name>` | `statements` only |
 
 **Nothing here is proven live.** What AWS does comes from excerpts of its documentation and from other
@@ -59,7 +59,16 @@ or alias record. This module makes no DNS record. The load balancer's own name:
 aws elbv2 describe-load-balancers --region <region> --query 'LoadBalancers[].[LoadBalancerName,DNSName]'
 ```
 
-The record must follow if the load balancer is ever replaced.
+The record must follow if the load balancer is ever replaced, or removed and made again.
+
+**Adding or taking away the certificate** changes, in this order: the new listener is made, on 443 or 80;
+the security group's rules move from the old port to the new; the old listener goes. Callers of the old
+address are cut off once the rules move, and the new address works from then on. If AWS refuses the new
+listener, over a certificate that is not issued yet for example, the run fails there and the old address
+keeps working. Another certificate is swapped in place.
+
+This was tried with the real provider against a stand-in for AWS that refuses a TLS policy on HTTP, both
+ways, and with a refused certificate that is then corrected or taken out again.
 
 ## The network
 
@@ -75,8 +84,11 @@ The record must follow if the load balancer is ever replaced.
 - One container, with no scaling. A new version starts beside the old one, which stops once the new one
   is healthy.
 - A new version that does not become healthy is rolled back by ECS, within the 20 minutes the run waits.
-  Terraform is reported to call that a success, so this module compares the version that runs with the
-  new one, to fail the run. **That check is not proven live**: look at the service after a change. A
-  first version has nothing to go back to.
+  The run then fails: the provider looks up how the deployment ended, and this module also compares the
+  version that runs with the new one. **Neither is proven live.** A first version has nothing to go back to.
 - Earlier task definitions stay in the account, also after the service is removed.
 - The load balancer has no deletion protection, since it holds no data. If it is replaced, its own name changes.
+- A security group takes 60 inbound rules by default. Each subnet of the network and each of `client_cidrs`
+  is one: join small ranges into larger ones, or ask the platform team to raise the account's quota.
+- AWS takes no load balancer whose name starts with `internal-`. So a company whose naming pattern starts
+  that way can't use this module.

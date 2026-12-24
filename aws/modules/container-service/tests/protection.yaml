@@ -18,7 +18,12 @@ resources:
   - aws_lb_listener.this
   - aws_ecs_task_definition.this
   - aws_ecs_service.this
+# With a certificate added or taken away: the new listener, then the rules, then the old listener
+# goes. So a listener that AWS refuses changes nothing.
+create_before_destroy: [aws_lb_listener.this]
 depends_on:
+  aws_vpc_security_group_ingress_rule.load_balancer: [aws_lb_listener.this]
+  aws_vpc_security_group_ingress_rule.client: [aws_lb_listener.this]
   # ECS refuses a target group without a listener, and the first container is only healthy once it
   # can fetch its image and the load balancer can reach it.
   aws_ecs_service.this:

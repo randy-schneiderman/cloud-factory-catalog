@@ -103,6 +103,16 @@ run "service" {
   }
 
   assert {
+    condition     = aws_ecs_service.this.deployment_minimum_healthy_percent == 100 && aws_ecs_service.this.health_check_grace_period_seconds == 120
+    error_message = "the old container stays until the new one is healthy, which has two minutes to start"
+  }
+
+  assert {
+    condition     = aws_ecs_service.this.propagate_tags == "SERVICE"
+    error_message = "the containers carry the service's tags, cost_center among them"
+  }
+
+  assert {
     condition     = [for lb in aws_ecs_service.this.load_balancer : [lb.container_name, lb.container_port, lb.target_group_arn]] == [["app", 8080, aws_lb_target_group.this.arn]]
     error_message = "the containers are behind the load balancer"
   }
@@ -165,8 +175,14 @@ run "load_balancer" {
       && aws_lb_target_group.this.vpc_id == "vpc-0a1b2c3d4e5f60718"
       && aws_lb_target_group.this.health_check[0].path == "/health"
       && aws_lb_target_group.this.health_check[0].port == "traffic-port"
+      && aws_lb_target_group.this.health_check[0].matcher == "200-299"
     )
     error_message = "health is asked on the app's own port and path"
+  }
+
+  assert {
+    condition     = [for action in aws_lb_listener.this["HTTP"].default_action : [action.type, action.target_group_arn]] == [["forward", aws_lb_target_group.this.arn]]
+    error_message = "every request goes to the containers"
   }
 }
 
@@ -225,6 +241,21 @@ run "ways_in" {
     )
     error_message = "the load balancer reaches nothing but the containers"
   }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_egress_rule.this.security_group_id == "sg-0c11e47000000000a"
+      && aws_vpc_security_group_egress_rule.this.cidr_ipv4 == "0.0.0.0/0"
+      && aws_vpc_security_group_egress_rule.this.ip_protocol == "-1"
+    )
+    error_message = "the containers may call anything, the image registry included"
+  }
+
+  # Rules written into a group itself would not show among the rules above.
+  assert {
+    condition     = length(aws_security_group.this.ingress) == 0 && length(aws_security_group.load_balancer.ingress) == 0
+    error_message = "no other way in"
+  }
 }
 
 run "http_without_a_certificate" {
@@ -239,7 +270,7 @@ run "http_without_a_certificate" {
   }
 
   assert {
-    condition     = aws_lb_listener.this.port == 80 && aws_lb_listener.this.protocol == "HTTP" && aws_lb_listener.this.certificate_arn == null
+    condition     = aws_lb_listener.this["HTTP"].port == 80 && aws_lb_listener.this["HTTP"].protocol == "HTTP" && aws_lb_listener.this["HTTP"].certificate_arn == null
     error_message = "plain HTTP on 80"
   }
 
@@ -268,10 +299,10 @@ run "https_with_a_certificate" {
   # One listener is all there is, so no plain HTTP is left.
   assert {
     condition = (
-      aws_lb_listener.this.port == 443
-      && aws_lb_listener.this.protocol == "HTTPS"
-      && aws_lb_listener.this.certificate_arn == "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
-      && aws_lb_listener.this.ssl_policy == "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
+      aws_lb_listener.this["HTTPS"].port == 443
+      && aws_lb_listener.this["HTTPS"].protocol == "HTTPS"
+      && aws_lb_listener.this["HTTPS"].certificate_arn == "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+      && aws_lb_listener.this["HTTPS"].ssl_policy == "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
     )
     error_message = "HTTPS on 443 with TLS 1.2 or later"
   }
@@ -284,6 +315,42 @@ run "https_with_a_certificate" {
   assert {
     condition     = output.url == "https://orders.acme.example"
     error_message = "the address says https"
+  }
+}
+
+# The next two runs share a state. An override only counts when a resource is made, so the second
+# ARN shows that the listener was made anew: changed in place, it would keep its TLS policy, which
+# AWS refuses with HTTP.
+run "certificate_there" {
+  state_key = "certificate_away"
+
+  override_resource {
+    target = aws_lb_listener.this["HTTPS"]
+    values = { arn = "arn:aws:elasticloadbalancing:us-east-1:222233334444:listener/app/api/0a1b2c3d4e5f6071/https" }
+  }
+
+  variables {
+    certificate_arn = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname        = "orders.acme.example"
+  }
+
+  assert {
+    condition     = endswith(aws_lb_listener.this["HTTPS"].arn, "/https")
+    error_message = "the listener with the certificate"
+  }
+}
+
+run "certificate_away" {
+  state_key = "certificate_away"
+
+  override_resource {
+    target = aws_lb_listener.this
+    values = { arn = "arn:aws:elasticloadbalancing:us-east-1:222233334444:listener/app/api/0a1b2c3d4e5f6071/http" }
+  }
+
+  assert {
+    condition     = endswith(aws_lb_listener.this["HTTP"].arn, "/http") && aws_lb_listener.this["HTTP"].port == 80 && keys(aws_lb_listener.this) == ["HTTP"]
+    error_message = "a new listener without the certificate, and no other"
   }
 }
 
@@ -423,8 +490,8 @@ run "roles" {
 
 run "names" {
   assert {
-    condition     = [module.execution_role.role_name, module.task_role.role_name] == ["acme-orders-dev-api-exec", "acme-orders-dev-api"]
-    error_message = "two roles, named by the boundary's pattern"
+    condition     = [module.execution_role.role_name, module.task_role.role_name] == ["acme-orders-dev-api_exec", "acme-orders-dev-api"]
+    error_message = "two roles, and the first can't be another use's: a use has no _ in its name"
   }
 
   assert {

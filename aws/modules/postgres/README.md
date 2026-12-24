@@ -16,7 +16,8 @@ Outputs: `host`, `database`, `user`, `secret_arn`. The port is 5432.
 - **The password is never in Terraform.** RDS makes it and keeps it in Secrets Manager, as JSON with
   `username` and `password`. It is changed every 7 days, so an app must read it again when signing in
   fails.
-- `user` is the server's master user. For an app with fewer rights, make a further user in the database.
+- `user` is the server's master user, so the app may do everything in the database. Version 0.1.0 offers no
+  further user with fewer rights.
 - The only way in is port 5432 from `client_security_group_id`. There is no public address.
 - It needs subnets in two zones, also without a standby, or the plan stops. The security group is made
   here, since AWS does not let an account use one of the network's owner.
@@ -28,28 +29,42 @@ Outputs: `host`, `database`, `user`, `secret_arn`. The port is 5432.
 
 ## Removing it
 
-The plan shows the deletion, but the run then fails: the server has deletion protection. People have no
-write access, so the platform team does the first step, as `FactoryAdmin`.
+The server has deletion protection, and no setting turns it off. People have no write access, so the
+platform team does the first step, as `FactoryAdmin`. **Keep this order:**
 
-1. Switch the protection off, outside Terraform:
+1. **Platform:** switch the protection off, outside Terraform. No run of the app may come between this and
+   step 2: while the use is in the spec, a run switches the protection on again.
 
    ```sh
    aws rds modify-db-instance --region <region> --db-instance-identifier <identifier> \
      --no-deletion-protection --apply-immediately
    ```
 
-2. Take the use out of the app spec and run the pipeline. No other run may come between: while the use is
-   in the spec, a run switches the protection on again.
+2. **Team:** take the use out of the app spec and run the pipeline. It deletes what uses the database, then
+   the server. That makes a last snapshot, `<identifier>-final`, with everything the app wrote.
+3. **Platform:** check that the snapshot is there. It stays until someone deletes it, and the automatic
+   backups until they expire.
 
-Terraform reads the switched-off protection, then deletes the server. That makes a last snapshot,
-`<identifier>-final`, and keeps the automatic backups until they expire. If a snapshot of that name is
-left from an earlier server, the deletion fails: copy it to another name and delete it first.
+   ```sh
+   aws rds describe-db-snapshots --region <region> --db-snapshot-identifier <identifier>-final
+   ```
+
+**Without step 1 the app goes down.** The run deletes the app and its load balancer first and then fails
+at the server: `Cannot delete protected DB Instance`. The data is safe. Then either
+
+- go on: do step 1 now and run the pipeline again, or
+- go back: put the use back and run the pipeline. The app is made again, **with a new load balancer that
+  has another name**: callers of that name, and the DNS record of a `hostname`, must change.
+
+If a snapshot of that name is left from an earlier server, the deletion fails, also after the app has gone:
+before step 1, copy the old one to another name and delete it.
 
 **Do not delete the server by hand.** Plans keep working, but while the use is in the spec the next run
 makes a new, empty server in its place. No last snapshot is made then unless you ask for one.
 
-These steps were tried with the real provider, for the server alone, against a stand-in for RDS, not
-against AWS.
+The order, both ways out of a run without step 1, and a run that comes between were tried with the real
+provider against a stand-in for AWS, with a listener in the place of the app. The `aws` commands
+themselves were not run.
 
 **Nothing here is proven live.** That RDS refuses connections without TLS by default since PostgreSQL 15,
 and what the secret holds, is from memory of its documentation. That PostgreSQL 18 does not run on these

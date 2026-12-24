@@ -4,6 +4,19 @@ tier: solution
 version: 0.1.0
 fits: A container API with a managed Postgres database, for the company network only; unencrypted HTTP to its load balancer until you give a certificate
 needs_network: true
+notes:
+  - "The image must be built for linux/amd64 (x86-64) and be public or in ECR; other registries that need a login do not work. A repository in another AWS account must let this account pull."
+  - "Give every release its own image tag or digest. Pushing a new image to the same tag deploys nothing."
+  - "The app gets DATABASE_HOST (the port is 5432, with TLS), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=secret and DATABASE_SECRET. Do not set these in variables."
+  - "DATABASE_SECRET is the ARN of a secret, not the password. Read it with an AWS SDK as the role the app runs as, with no keys: it is JSON with username and password."
+  - "The password changes every 7 days. Do not keep it for good: when signing in to the database fails, read the secret again and retry."
+  - "DATABASE_USER is the database's master user, and this version offers no other. The database starts empty, and only the app can reach it: the app makes its own tables and runs its own migrations."
+  - "health_path must answer with a status from 200 to 299, without sign-in, within about 2 minutes of the start, also while the database is briefly away. If not, the run fails and goes back to the version before."
+  - "Everything in the company's shared subnets can call the API, and other private ranges only through client_cidrs. The app needs its own sign-in for callers. Nothing can call it from the internet."
+  - "The url is unencrypted HTTP until certificate_arn and hostname are both set. Then the DNS team must point hostname at the load balancer, whose name the platform team can look up. Setting or removing them changes url, with a short break."
+  - "The network team must share subnets in two zones, or the plan stops, with a way out to the image registry, Secrets Manager and CloudWatch Logs, or the app never starts and the run fails. Anything else the app calls needs a way out too."
+  - "Never change name: the run deletes the API and then fails at the old database. A change of size restarts the database, for minutes, in its next maintenance window."
+  - "Removal needs the platform team before the item is taken out: they switch off the database's protection. Otherwise the run deletes the API and stops at the database, and putting it back gives the load balancer another name."
 uses: [aws/container-service@0.1.0, aws/postgres@0.1.0]
 outputs: [url, database_host, database_name, service_identity]
 settings:

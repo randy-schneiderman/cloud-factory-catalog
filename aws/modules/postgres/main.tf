@@ -80,6 +80,8 @@ resource "aws_db_instance" "this" {
   db_subnet_group_name   = aws_db_subnet_group.this.name
   vpc_security_group_ids = [aws_security_group.this.id]
   multi_az               = var.high_availability
+  # Changes that restart it wait for the maintenance window.
+  apply_immediately = false
 
   backup_retention_period   = var.backup_days
   copy_tags_to_snapshot     = true

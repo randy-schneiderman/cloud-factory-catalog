@@ -25,9 +25,11 @@ locals {
     large  = { cpu = "2048", memory = "4096" }
   }
 
-  scheme = var.certificate_arn == null ? "HTTP" : "HTTPS"
+  # By the host name, which comes with the certificate: another item may make the certificate, and
+  # the number of listeners must be known before that.
+  scheme = var.hostname == null ? "HTTP" : "HTTPS"
   # Where the load balancer listens. There is one listener, so with a certificate no plain HTTP.
-  listen = var.certificate_arn == null ? 80 : 443
+  listen = local.scheme == "HTTP" ? 80 : 443
 
   # Further ranges, as network addresses. AWS refuses a second rule for a range that has one.
   clients = setsubtract(
@@ -48,8 +50,9 @@ data "aws_subnet" "this" {
 module "execution_role" {
   source = "../workload-role"
 
-  context             = var.context
-  name                = "${var.name}-exec"
+  context = var.context
+  # A use's name holds no underscore, so no other use has this role name.
+  name                = "${var.name}_exec"
   services            = ["ecs-tasks.amazonaws.com"]
   managed_policy_arns = ["arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"]
 }
@@ -89,6 +92,8 @@ resource "aws_security_group" "this" {
 }
 
 # The factory knows the network by its subnets only, so those may always call.
+# The rules follow the listener: one that AWS refuses, over its certificate say, then leaves the old
+# listener and its open port as they were.
 resource "aws_vpc_security_group_ingress_rule" "load_balancer" {
   for_each = data.aws_subnet.this
 
@@ -98,6 +103,8 @@ resource "aws_vpc_security_group_ingress_rule" "load_balancer" {
   ip_protocol       = "tcp"
   from_port         = local.listen
   to_port           = local.listen
+
+  depends_on = [aws_lb_listener.this]
 }
 
 resource "aws_vpc_security_group_ingress_rule" "client" {
@@ -109,6 +116,8 @@ resource "aws_vpc_security_group_ingress_rule" "client" {
   ip_protocol       = "tcp"
   from_port         = local.listen
   to_port           = local.listen
+
+  depends_on = [aws_lb_listener.this]
 }
 
 resource "aws_vpc_security_group_egress_rule" "load_balancer" {
@@ -174,10 +183,14 @@ resource "aws_lb_target_group" "this" {
   }
 }
 
+# One listener for the scheme in use. Changed in place to HTTP, a listener would keep its TLS policy,
+# which AWS refuses. So another scheme makes another listener, on a port of its own.
 resource "aws_lb_listener" "this" {
+  for_each = toset([local.scheme])
+
   load_balancer_arn = aws_lb.this.arn
   port              = local.listen
-  protocol          = local.scheme
+  protocol          = each.key
   certificate_arn   = var.certificate_arn
   # TLS 1.2 and 1.3 only.
   ssl_policy = var.certificate_arn == null ? null : "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
@@ -188,6 +201,9 @@ resource "aws_lb_listener" "this" {
   }
 
   lifecycle {
+    # The new listener, then the rules, then the old listener goes.
+    create_before_destroy = true
+
     precondition {
       condition     = (var.certificate_arn == null) == (var.hostname == null)
       error_message = "certificate_arn and hostname go together, and ${var.hostname == null ? "hostname" : "certificate_arn"} is missing."
@@ -239,10 +255,14 @@ resource "aws_ecs_service" "this" {
   task_definition = aws_ecs_task_definition.this.arn
   launch_type     = "FARGATE"
   desired_count   = 1
+  # The old container stays until the new one is healthy.
+  deployment_minimum_healthy_percent = 100
   # Time for the app to start before a failed health check counts.
   health_check_grace_period_seconds = 120
   # The run waits until the app is healthy.
   wait_for_steady_state = true
+  # The containers get the service's tags, cost_center among them.
+  propagate_tags = "SERVICE"
 
   deployment_circuit_breaker {
     enable   = true
