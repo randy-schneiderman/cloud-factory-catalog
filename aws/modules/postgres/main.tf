@@ -15,6 +15,9 @@ locals {
     substr(sha256(local.name), 0, 6),
   )
 
+  # The major version of PostgreSQL. Its parameter group is named for it.
+  major = "17"
+
   classes = {
     small  = "db.t4g.small"
     medium = "db.m7g.large"
@@ -59,10 +62,33 @@ resource "aws_vpc_security_group_ingress_rule" "client" {
   to_port                      = 5432
 }
 
+# Whoever reads the log must not find the app's data there. By default PostgreSQL writes a failed
+# statement with its text, and details that hold values.
+resource "aws_db_parameter_group" "this" {
+  name        = "${local.identifier}-pg${local.major}"
+  description = "Settings of the database ${local.identifier}."
+  family      = "postgres${local.major}"
+
+  parameter {
+    name  = "log_min_error_statement"
+    value = "panic"
+  }
+
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+
+  # Another family makes another group, and AWS keeps one that a server uses.
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_db_instance" "this" {
   identifier     = local.identifier
   engine         = "postgres"
-  engine_version = "17"
+  engine_version = local.major
   instance_class = local.classes[var.size]
   db_name        = "app"
   username       = "app"
@@ -77,6 +103,7 @@ resource "aws_db_instance" "this" {
   storage_encrypted   = true
   publicly_accessible = false
 
+  parameter_group_name   = aws_db_parameter_group.this.name
   db_subnet_group_name   = aws_db_subnet_group.this.name
   vpc_security_group_ids = [aws_security_group.this.id]
   multi_az               = var.high_availability

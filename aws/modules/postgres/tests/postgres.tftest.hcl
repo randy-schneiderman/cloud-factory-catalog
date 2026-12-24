@@ -96,6 +96,27 @@ run "protected" {
   }
 }
 
+run "log" {
+  assert {
+    condition = { for parameter in aws_db_parameter_group.this.parameter : parameter.name => parameter.value } == {
+      log_min_error_statement = "panic"
+      log_error_verbosity     = "terse"
+    }
+    error_message = "a failed statement and the values in its details stay out of the log"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.parameter_group_name == aws_db_parameter_group.this.name
+    error_message = "the server uses these parameters"
+  }
+
+  # The name carries the major version: a later one can then be made beside this one, which is in use.
+  assert {
+    condition     = aws_db_parameter_group.this.family == "postgres${aws_db_instance.this.engine_version}" && aws_db_parameter_group.this.name == "acme-orders-dev-api-pg${aws_db_instance.this.engine_version}"
+    error_message = "the group is for the server's major version"
+  }
+}
+
 run "secret" {
   state_key = "secret"
 

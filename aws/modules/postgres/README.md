@@ -27,6 +27,26 @@ Outputs: `host`, `database`, `user`, `secret_arn`. The port is 5432.
 - A changed `size` or `high_availability` waits for the next maintenance window. Minor versions are
   installed there too; a new major version needs a new version of this module.
 
+## The database's log
+
+**A failed query's statement is not in the log**, nor the details, hints and context of its error: the
+server's parameters `log_min_error_statement = panic` and `log_error_verbosity = terse` leave them out. The
+driver returns the whole error to the app. The first line of an error is still logged and can quote a bad
+value, such as `invalid input syntax for type integer: "..."`. So use bound parameters, and do not put
+private data in names of tables or columns.
+
+RDS keeps the log on the server, for 3 days unless changed; this module does not send it to CloudWatch
+Logs. Whoever may download it can read it: people with the account's `reader` role, the platform team, and
+probably an `auditor`. The app's own role may not.
+
+The server is made with these parameters. A server that already runs and is only then given them uses them
+after a restart by hand; no maintenance window restarts it for that. The group is named for the server's
+major version, so that a later version of this module can make the next group before the server leaves this
+one. No major upgrade has been tried.
+
+The restart is from a search excerpt of RDS's documentation, the 3 days from another. What AWS's policies for
+the roles allow is from memory.
+
 ## Removing it
 
 The server has deletion protection, and no setting turns it off. People have no write access, so the

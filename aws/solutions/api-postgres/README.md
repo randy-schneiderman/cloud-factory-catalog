@@ -42,6 +42,10 @@ further user with fewer rights.
 
 `variables` cannot set these names, nor `DOCUMENTS_STORAGE`, `MODEL` or `SEARCH_ENDPOINT`.
 
+The text of a failed query is not in the database's log. Your driver returns the error to the app. The
+first line of an error can still quote a bad value, so use bound parameters. Who can read that log is in
+the [`postgres` README](../../modules/postgres/README.md#the-databases-log).
+
 ## Before you use it
 
 - The network must have private subnets in two zones, with a way to your image registry, Secrets Manager
