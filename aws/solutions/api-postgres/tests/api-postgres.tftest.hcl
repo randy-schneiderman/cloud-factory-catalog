@@ -173,3 +173,49 @@ run "clients_from_the_internet" {
 
   expect_failures = [var.client_cidrs]
 }
+
+# Every setting differs from its default, so that wiring.yaml sees one that is dropped or swapped.
+run "wired_settings" {
+  state_key = "wired_settings"
+
+  override_resource {
+    target = module.service.aws_security_group.this
+    values = { id = "sg-0c11e47000000000a" }
+  }
+
+  override_resource {
+    target = module.service.aws_security_group.load_balancer
+    values = { id = "sg-01b00000000000000" }
+  }
+
+  override_resource {
+    target = module.postgres.aws_db_instance.this
+    values = {
+      address = "db.example.internal"
+      master_user_secret = [{
+        kms_key_id    = "arn:aws:kms:us-east-1:222233334444:key/0a1b2c3d-0000-0000-0000-000000000000"
+        secret_arn    = "arn:aws:secretsmanager:us-east-1:222233334444:secret:rds!db-one"
+        secret_status = "active"
+      }]
+    }
+  }
+
+  variables {
+    name              = "orders"
+    image             = "registry.example.com/orders:2"
+    port              = 9090
+    health_path       = "/ready"
+    variables         = { LOG_LEVEL = "debug" }
+    size              = "medium"
+    backup_days       = 14
+    high_availability = true
+    certificate_arn   = "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"
+    hostname          = "orders.acme.example"
+    client_cidrs      = ["10.20.0.0/16"]
+  }
+
+  assert {
+    condition     = output.url == "https://orders.acme.example"
+    error_message = "the address is the host name given"
+  }
+}
