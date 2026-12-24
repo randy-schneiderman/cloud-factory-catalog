@@ -1,0 +1,68 @@
+resources:
+  - azurerm_resource_group.this
+  - azurerm_cognitive_account.this
+  - azurerm_cognitive_deployment.chat
+  - azurerm_cognitive_deployment.embedding
+  - azurerm_search_service.this
+  - azurerm_storage_account_network_rules.this
+  - azurerm_storage_container.documents
+  - azurerm_role_assignment.app
+  - azurerm_role_assignment.ingest
+  - module.group_name
+  - module.resource_name
+  - module.openai_name
+  - module.search_name
+  - module.documents
+  - module.openai_endpoint
+  - module.search_endpoint
+  - module.blob_endpoint
+  - module.identity
+  - module.service
+  - time_sleep.pull_right
+# A new model is deployed, and the app moved to it, before the old one goes.
+create_before_destroy: [azurerm_cognitive_deployment.chat, azurerm_cognitive_deployment.embedding]
+depends_on:
+  # The account's policy refuses to delete the container, so a removal stops there and keeps these.
+  azurerm_storage_container.documents:
+    - azurerm_resource_group.this
+    - module.documents
+    - module.blob_endpoint
+    - module.identity
+    - azurerm_storage_account_network_rules.this
+  # Azure takes one change of an account at a time.
+  azurerm_cognitive_deployment.embedding: [azurerm_cognitive_deployment.chat]
+  module.openai_endpoint: [azurerm_cognitive_deployment.embedding]
+  # The app starts once it can pull, sign in and reach everything.
+  module.service:
+    - module.identity
+    - time_sleep.pull_right
+    - azurerm_role_assignment.app
+    - module.openai_endpoint
+    - module.search_endpoint
+    - module.blob_endpoint
+refusals:
+  - set: {app_subnet: elsewhere}
+    says: ["app_subnet must be one of", "apps, containers"]
+  - set: {subnet: containers}
+    says: ["subnet must not be the same as app_subnet"]
+  - set: {variables: {AZURE_CLIENT_ID: x}}
+    says: ["AZURE_CLIENT_ID", "this item sets them"]
+  - set: {variables: {AZURE_OPENAI_ENDPOINT: x}}
+    says: ["AZURE_OPENAI_ENDPOINT", "this item sets them"]
+  - set: {variables: {EMBEDDING_MODEL: x}}
+    says: ["EMBEDDING_MODEL", "this item sets them"]
+  - set: {embedding_model: example-model}
+    says: ["embedding_model must not be the same as model"]
+  - set: {ingest_identities: ["app@acme.com"]}
+    says: ["ingest_identities takes object IDs"]
+  - set: {registry: "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeimages", image: "acmeimages.azurecr.io.example.com/docs:1"}
+    says: ["image must be in the registry given", "acmeimages.azurecr.io/"]
+  - set:
+      name: factory-docs
+      context:
+        boundary: {cloud: azure, id: acme-orders-dev, cloud_id: 33333333-3333-3333-3333-333333333333, app: orders, env: dev, region: eastus}
+        naming: {pattern: "{resource}"}
+        tags: {}
+        network: {id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev, subnets: ["/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps", "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers"]}
+        guardrails: {}
+    says: ["name must not start with factory"]

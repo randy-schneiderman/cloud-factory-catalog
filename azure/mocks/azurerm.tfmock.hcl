@@ -201,3 +201,17 @@ mock_resource "azurerm_synapse_workspace" {
     identity               = { principal_id = "12121212-1212-1212-1212-121212121212", tenant_id = "00000000-0000-0000-0000-000000000000" }
   }
 }
+
+mock_resource "azurerm_cognitive_account" {
+  defaults = {
+    id       = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.CognitiveServices/accounts/mock"
+    endpoint = "https://mock.openai.azure.com/"
+  }
+}
+
+mock_resource "azurerm_search_service" {
+  defaults = {
+    id       = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock"
+    endpoint = "https://mock.search.windows.net"
+  }
+}
