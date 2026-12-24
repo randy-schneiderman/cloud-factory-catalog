@@ -21,13 +21,13 @@ variable "name" {
 }
 
 variable "namespace" {
-  description = "Kubernetes namespace of the workload that gets the cloud identity."
+  description = "Kubernetes namespace of the workload that gets the cloud identity. Not one of Kubernetes itself (kube-)."
   type        = string
   default     = "default"
 
   validation {
-    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.namespace))
-    error_message = "namespace must be 1 to 63 lower-case letters, digits and hyphens, starting and ending with a letter or digit."
+    condition     = !startswith(var.namespace, "kube-") && can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.namespace))
+    error_message = "namespace must be 1 to 63 lower-case letters, digits and hyphens, starting and ending with a letter or digit, and not start with kube-."
   }
 }
 
