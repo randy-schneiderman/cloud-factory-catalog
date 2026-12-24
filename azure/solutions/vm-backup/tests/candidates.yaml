@@ -1,0 +1,1 @@
+ssh_public_key: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFjbWUtZXhhbXBsZS1rZXktbm90LWZvci11c2UhISEh acme-example", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== acme", "ssh-dss AAAAB3Nza", "-----BEGIN OPENSSH PRIVATE KEY-----"]

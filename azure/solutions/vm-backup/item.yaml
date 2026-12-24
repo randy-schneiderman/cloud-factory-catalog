@@ -1,0 +1,63 @@
+schema: catalog-item/v1
+item: azure/vm-backup
+tier: solution
+version: 0.1.0
+fits: A private Ubuntu 24.04 LTS virtual machine on the company network, with instant-restore snapshots and daily backups in an immutable vault. Needs your public SSH key. Restoring is done by hand by the platform team
+needs_network: true
+uses: [azure/workload-identity@0.1.0]
+outputs: [instance_id, private_ip, instance_identity]
+notes:
+  - "Ubuntu 24.04 LTS, not patched by the factory. No public address or password: SSH from the company network as azureuser with your key, which gives root. Anyone on that network can reach ports the VM opens."
+  - "Before the first apply the network team must give the subnet a way out (NAT or firewall) if cloud_init or the VM needs downloads: Azure gives none by itself on new subnets."
+  - "disk_gb must be at least 30 on azure. Never lower it: the run fails at Azure and leaves the VM stopped."
+  - "cloud_init runs once per VM, and later changes do nothing. It may run again on a VM restored from a backup, so it must be safe on a disk that already holds data: never format or overwrite what is there."
+  - "name and ssh_public_key would replace the VM, so changing them fails the plan. A replacement is a new use with another name."
+  - "backup_days can be raised but not lowered: the backup vault is immutable."
+  - "To remove this item, ask the platform team first. They exempt the VM from the factory-keep-data policy and turn off the vault's immutability; then take it out and run. Runs of this app then fail for about 14 days."
+  - "Taken out unprepared, the run fails and deletes nothing once a backup exists. Before the first backup the VM stays but loses its backup protection: put the item back, and tell the platform team."
+  - "Only the platform team can restore, by hand. They need rights on the vault, a target group, the subnet and a staging storage account: arrange this and try a restore before an emergency."
+settings:
+  type: object
+  additionalProperties: false
+  required: [ssh_public_key]
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000
+    ssh_public_key:
+      type: string
+      description: "azure only: public SSH key (RSA of at least 2048 bits, or ed25519) that signs in as azureuser, with root rights. A public key is not a secret. It cannot be changed later."
+      pattern: "^(ssh-rsa|ssh-ed25519) AAAA[A-Za-z0-9+/]+={0,3}( [ -~]*)?$"
+    subnet:
+      type: string
+      description: "azure only: name of the subnet for the machine's address; by default the network's first one."

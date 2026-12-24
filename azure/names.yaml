@@ -2,3 +2,4 @@
 nested:
   azurerm_postgresql_flexible_server_configuration: the server
   azurerm_private_dns_a_record: the zone, whose own name is unique
+  azurerm_network_security_rule: the security group

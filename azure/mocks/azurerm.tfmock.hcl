@@ -126,3 +126,34 @@ mock_resource "azurerm_private_dns_zone" {
     id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Network/privateDnsZones/mock"
   }
 }
+
+mock_resource "azurerm_network_interface" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Network/networkInterfaces/mock"
+  }
+}
+
+mock_resource "azurerm_network_security_group" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Network/networkSecurityGroups/mock"
+  }
+}
+
+mock_resource "azurerm_linux_virtual_machine" {
+  defaults = {
+    id                 = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Compute/virtualMachines/mock"
+    private_ip_address = "10.20.1.5"
+  }
+}
+
+mock_resource "azurerm_recovery_services_vault" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.RecoveryServices/vaults/mock"
+  }
+}
+
+mock_resource "azurerm_backup_policy_vm" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.RecoveryServices/vaults/mock/backupPolicies/mock"
+  }
+}

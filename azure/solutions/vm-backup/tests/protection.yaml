@@ -1,0 +1,38 @@
+resources:
+  - azurerm_resource_group.this
+  - azurerm_resource_group.restore
+  - azurerm_network_security_group.this
+  - azurerm_network_security_rule.no_internet
+  - azurerm_network_interface.this
+  - azurerm_network_interface_security_group_association.this
+  - azurerm_linux_virtual_machine.this
+  - azurerm_recovery_services_vault.this
+  - azurerm_backup_policy_vm.this
+  - azurerm_backup_protected_vm.this
+  - module.group_name
+  - module.resource_name
+  - module.vault_name
+  - module.identity
+prevent_destroy: [azurerm_linux_virtual_machine.this]
+ignore_changes:
+  azurerm_linux_virtual_machine.this: [custom_data, "source_image_reference[0].version", identity]
+# A removal is refused at the protected machine. What it depends on stays then.
+depends_on:
+  azurerm_backup_protected_vm.this:
+    - azurerm_resource_group.this
+    - azurerm_resource_group.restore
+    - azurerm_network_security_group.this
+    - azurerm_network_security_rule.no_internet
+    - azurerm_network_interface.this
+    - azurerm_network_interface_security_group_association.this
+    - azurerm_linux_virtual_machine.this
+    - azurerm_recovery_services_vault.this
+    - azurerm_backup_policy_vm.this
+  azurerm_backup_policy_vm.this: [azurerm_resource_group.restore]
+  # The account's policy refuses to delete the machine: what is made before it stays then.
+  azurerm_linux_virtual_machine.this: [azurerm_backup_policy_vm.this]
+refusals:
+  - set: {disk_gb: 29}
+    says: ["disk_gb must be at least 30"]
+  - set: {subnet: elsewhere}
+    says: ["subnet must be one of", "apps, containers"]
