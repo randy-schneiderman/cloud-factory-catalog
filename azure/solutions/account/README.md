@@ -58,7 +58,7 @@ what they rule out:
 ### Our own rules
 
 Where no built-in policy can hold a rule, the module makes one definition, `factory-<boundary.id>`,
-with these. The last one is always there, and no exception lifts it:
+with these. The last three are always there, and no exception lifts them:
 
 | Resource | Refused | Why not built-in |
 |---|---|---|
@@ -71,14 +71,23 @@ with these. The last one is always there, and no exception lifts it:
 | storage account | with SFTP, or unless local users are turned off | none |
 | storage account | unless `allowBlobPublicAccess` is false | skips accounts named `cluster*` or `imageregistry*` in groups named `aro-*` |
 | any | with the deploy identity attached, see below | none |
+| App Service or Functions app, and its slots | with any user-assigned identity attached | none |
+| Service Fabric managed cluster | always | none |
 
 **The deploy identity.** `boundary` makes the identity `factory-deploy` in the group
 `factory-<boundary.id>`, and the team's pipeline runs as it. Code on a machine or app that has it attached
 would have the same rights without the pipeline's checks, so attaching it is refused. Making and changing
-the identity itself is not. The names must stay the same in both modules. Not covered:
+the identity itself is not. The names must stay the same in both modules.
 
-- a resource type that Azure Policy shows no attached identities for. App Service may be one
-- a federated credential added to the identity. The lock that `boundary` puts on the group is what stops it
+- **That rule does not cover App Service.** Azure lists no field for the identities attached to an app. So
+  a second rule refuses every user-assigned identity on apps and slots. The cost: an app can only use its
+  system-assigned identity, which is new with each app and slot, so its roles must be given again each time.
+- Service Fabric managed clusters name their identities in a field of another name, so they are refused
+  altogether.
+- **Other services may do the same, and are not covered**: any that names an identity in a field other than
+  `identity.userAssignedIdentities`.
+- A federated credential added to the identity is not covered either. The lock that `boundary` puts on the
+  group is what stops it.
 
 The provider can't make a definition in a subscription other than the one it is signed in to, so it
 sits in the boundary's management group. It does nothing there: only this subscription has an
@@ -89,6 +98,7 @@ assignment. Azure holds at most 500 definitions in one management group.
 - virtual machines, load balancers, application gateways, VPN and NAT gateways with a public address
 - Virtual WAN, Azure Firewall, API Management and Static Web Apps altogether, private or not: Azure gives
   them addresses that are no resource in the subscription
+- Azure Route Server, which has the same type as a Virtual WAN hub (`virtualHubs`)
 - App Service and Functions apps, unless `publicNetworkAccess` is `Disabled`. Reach them through a private
   endpoint
 - public websites and webhooks that partners call, on Container Apps, AKS, App Service or behind Front Door
@@ -263,9 +273,6 @@ them. From documentation, not from a real tenant:
 
 - that Azure accepts our own rules, and that they refuse what they should. Their fields are on a public
   list of Azure's aliases
-- that the rule for the deploy identity works, on which resource types, and with the identity's ID written
-  in other upper and lower case. Microsoft's own policy that attaches identities to virtual machines tests
-  the same field in the same way
 - that nothing else gets a public address: the list above is from documentation
 - that a request which leaves a setting out is refused like one with the wrong value
 - whether Container Apps can be made with `public_ip` = `denied`, and AKS with `userDefinedRouting`
@@ -275,3 +282,13 @@ them. From documentation, not from a real tenant:
 - that Azure returns the policies as written. If it does not, every plan shows a change
 - that the activity log reaches a storage account that refuses shared keys
 - the rights listed above, the limit of 500 definitions and the delays
+
+Try the rules for the deploy identity first, in this order:
+
+1. A plain resource group and a storage account that meets the guardrails still deploy. The first rule runs
+   on every type of resource, so a fault in it could refuse everything.
+2. A virtual machine and a container app with `factory-deploy` attached are refused, also with its ID in
+   other upper and lower case. Microsoft's own policy that attaches identities to virtual machines tests
+   the same field in the same way, but the documentation does not say whether case counts.
+3. An App Service app with a user-assigned identity is refused, and one with only its system-assigned
+   identity deploys.

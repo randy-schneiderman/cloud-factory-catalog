@@ -262,16 +262,28 @@ locals {
 
   # Code that runs as the deploy identity has the pipeline's rights without its checks, so nothing may
   # have it attached. boundary builds these two names. The identity itself has none attached, and is let
-  # through whatever its fields hold. No guardrail's exception lifts this.
+  # through whatever its fields hold. No guardrail's exception lifts these rules.
   deploy_identity = "/resourceGroups/factory-${var.boundary.id}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/factory-deploy"
-  always = { allOf = [
-    { field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" },
-    { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '${local.deploy_identity}')]" },
-  ] }
+  always = [
+    { allOf = [
+      { field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" },
+      { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '${local.deploy_identity}')]" },
+    ] },
+    # Azure lists no field for the identities attached to an app, so none may be attached. An app's own,
+    # SystemAssigned, stays allowed.
+    { allOf = [
+      { field = "type", in = ["Microsoft.Web/sites", "Microsoft.Web/sites/slots"] },
+      { field = "identity.type", contains = "UserAssigned" },
+    ] },
+    # These name the identities of their machines in a field of another name.
+    { allOf = [
+      { field = "type", in = ["Microsoft.ServiceFabric/managedClusters", "Microsoft.ServiceFabric/managedClusters/nodeTypes"] },
+    ] },
+  ]
 
   own_conditions = concat(
     [for rule in local.own_rules : { allOf = concat([{ field = "type", equals = rule.type }], rule.when) } if var.guardrails[rule.guardrail] == "denied"],
-    [local.always],
+    local.always,
   )
   own_rule = jsonencode({ if = { anyOf = local.own_conditions }, then = { effect = "deny" } })
 }

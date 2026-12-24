@@ -115,7 +115,7 @@ run "own_rules" {
   }
 
   assert {
-    condition = [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 1) : rule.allOf[0].equals] == [
+    condition = [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 3) : rule.allOf[0].equals] == [
       "Microsoft.ContainerService/managedClusters",
       "Microsoft.DBforPostgreSQL/flexibleServers",
       "Microsoft.CognitiveServices/accounts",
@@ -181,12 +181,22 @@ run "own_rules" {
   }
 }
 
-# boundary builds these two names. Every other run with an exception keeps this rule too.
+# boundary builds these two names. Every other run with an exception keeps these rules too.
 run "deploy_identity" {
 
   assert {
-    condition     = jsonencode(reverse(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf)[0]) == jsonencode({ allOf = [{ field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" }, { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '/resourceGroups/factory-acme-orders-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/factory-deploy')]" }] })
+    condition     = jsonencode(reverse(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf)[2]) == jsonencode({ allOf = [{ field = "type", notEquals = "Microsoft.ManagedIdentity/userAssignedIdentities" }, { field = "identity.userAssignedIdentities", containsKey = "[concat('/subscriptions/', subscription().subscriptionId, '/resourceGroups/factory-acme-orders-dev/providers/Microsoft.ManagedIdentity/userAssignedIdentities/factory-deploy')]" }] })
     error_message = "nothing may run as the identity that boundary makes, and the identity itself is let through"
+  }
+
+  assert {
+    condition     = jsonencode(reverse(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf)[1]) == jsonencode({ allOf = [{ field = "type", in = ["Microsoft.Web/sites", "Microsoft.Web/sites/slots"] }, { field = "identity.type", contains = "UserAssigned" }] })
+    error_message = "App Service apps and slots may have no attached identity, and may have one of their own"
+  }
+
+  assert {
+    condition     = jsonencode(reverse(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf)[0]) == jsonencode({ allOf = [{ field = "type", in = ["Microsoft.ServiceFabric/managedClusters", "Microsoft.ServiceFabric/managedClusters/nodeTypes"] }] })
+    error_message = "Service Fabric managed clusters must be refused"
   }
 }
 
@@ -236,7 +246,7 @@ run "exception_public_ip" {
   }
 
   assert {
-    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 7 && [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 1) : rule.allOf[0].equals] == ["Microsoft.Storage/storageAccounts", "Microsoft.Storage/storageAccounts/blobServices", "Microsoft.Storage/storageAccounts"] && output.enforced_by.identity_keys == "cloud"
+    condition     = length(azurerm_subscription_policy_assignment.guardrail) == 7 && [for rule in slice(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf, 0, length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) - 3) : rule.allOf[0].equals] == ["Microsoft.Storage/storageAccounts", "Microsoft.Storage/storageAccounts/blobServices", "Microsoft.Storage/storageAccounts"] && output.enforced_by.identity_keys == "cloud"
     error_message = "and leaves the others"
   }
 }
@@ -261,7 +271,7 @@ run "exception_public_storage" {
   }
 
   assert {
-    condition     = length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 9 && !strcontains(azurerm_policy_definition.own.policy_rule, "allowBlobPublicAccess") && !strcontains(azurerm_policy_definition.own.policy_rule, "staticWebsite") && output.enforced_by.public_ip == "cloud"
+    condition     = length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 11 && !strcontains(azurerm_policy_definition.own.policy_rule, "allowBlobPublicAccess") && !strcontains(azurerm_policy_definition.own.policy_rule, "staticWebsite") && output.enforced_by.public_ip == "cloud"
     error_message = "and leaves public_ip"
   }
 }
@@ -302,8 +312,8 @@ run "nothing_restricted" {
   }
 
   assert {
-    condition     = toset(keys(azurerm_subscription_policy_assignment.guardrail)) == toset(["regions", "resource-group-regions", "cosmos-regions"]) && length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 1 && strcontains(azurerm_policy_definition.own.policy_rule, "factory-deploy")
-    error_message = "only the regions and the deploy identity are always restricted"
+    condition     = toset(keys(azurerm_subscription_policy_assignment.guardrail)) == toset(["regions", "resource-group-regions", "cosmos-regions"]) && length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 3 && strcontains(azurerm_policy_definition.own.policy_rule, "factory-deploy") && strcontains(azurerm_policy_definition.own.policy_rule, "identity.type") && strcontains(azurerm_policy_definition.own.policy_rule, "Microsoft.ServiceFabric")
+    error_message = "only the regions and attaching the deploy identity are always restricted"
   }
 
   assert {
