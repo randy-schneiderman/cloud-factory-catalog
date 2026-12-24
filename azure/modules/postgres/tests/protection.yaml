@@ -15,8 +15,10 @@ ignore_changes:
     - storage_mb
     - zone
     - high_availability[0].standby_availability_zone
-# The server takes one change at a time.
 depends_on:
+  # The identity that signs in outlives a refused deletion of the server.
+  azurerm_postgresql_flexible_server.this: [var.admin]
+  # The server takes one change at a time.
   module.endpoint:
     - azurerm_postgresql_flexible_server_active_directory_administrator.app
     - azurerm_postgresql_flexible_server_configuration.tls
