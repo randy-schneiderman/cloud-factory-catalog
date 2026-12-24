@@ -42,13 +42,54 @@ documentation and from other people's reports. Try every statement in a test acc
 - One service control policy (SCP), `factory-<boundary ID>`, on that account.
 - With `public_storage` `denied`, one S3 policy, `factory-<boundary ID>-storage`, on that account.
 - For each role in `access`, a permission set `<role>-<6 characters>`, and an assignment for each
-  group. They come after the policies, so nobody gets in before the guardrails hold.
+  group. They come after the policies, so nobody gets in before the guardrails hold and data is
+  denied.
 
 | Role | AWS managed policy |
 |---|---|
-| `reader` | `ReadOnlyAccess`. It can read the content of buckets, the state bucket included |
-| `auditor` | `SecurityAudit` |
+| `reader` | `ReadOnlyAccess`, less the data: see [What people can read](#what-people-can-read) |
+| `auditor` | `SecurityAudit`, less the same |
 | `billing_reader` | `AWSBillingReadOnlyAccess` |
+
+## What people can read
+
+A `reader` or `auditor` sees resources and their settings, never the data inside them, nor the
+Terraform state. Both AWS policies read more than that, so an inline policy on the permission set
+denies it. `data_reads` in `access.tf` is the full list.
+
+| Denied | Examples |
+|---|---|
+| Objects | every object and version in every S3 bucket, the state bucket included; Glacier |
+| Databases and queries | DynamoDB items and streams, OpenSearch documents, results of Athena, Redshift Data and Timestream |
+| Messages and workflows | SQS, Kinesis and Kafka records; what goes in and out of a Step Functions run |
+| Disks and screens | blocks of EBS snapshots, screenshots of instances |
+| Secrets | Secrets Manager, SSM parameter values, output of SSM commands, Windows passwords, API keys |
+| Code and images | Lambda code and layers, ECR layers, CodeCommit files, packages |
+| Environment and start-up scripts | see below |
+| People and AI services | Cognito users, device positions, transcripts, what agents remember |
+
+AWS shows environment variables and user data only with the rest of a resource's settings, so these
+are hidden whole: Lambda functions and their configuration, ECS task definitions, launch templates,
+CodeBuild projects and builds, Batch job definitions, Elastic Beanstalk settings. The console's
+list of Lambda functions stays empty.
+
+Still visible:
+
+- **Logs and metrics**, because teams need them to run their app. An app that logs data shows it to
+  every reader. So do database logs, the console output of an instance, traces and CloudTrail.
+- names, tags and descriptions, the names of objects in a bucket included
+- settings that repeat a value, such as a CloudFormation template or parameter, or a copy in AWS
+  Config. Keep secrets in Secrets Manager
+- billing, for a `billing_reader`. Its policy has no denial
+
+**This is a list of what is denied, so it can miss something.** AWS adds services and actions to both
+policies without notice. The list was made from public write-ups and from memory, not from the text of
+the two policies. So:
+
+- before the first real use, sign in as a `reader` and as an `auditor` in a test account, and try to
+  read an object, the state, a DynamoDB item, a parameter and a Lambda function. Each must be refused
+- once a year, and when a team starts to use a new service, compare the list with the current text of
+  both policies
 
 ## What the SCP stops
 

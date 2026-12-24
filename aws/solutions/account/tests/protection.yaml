@@ -1,6 +1,7 @@
 # Every resource: one more grant, trust or key would widen what a team can do.
 resources:
   - aws_ssoadmin_permission_set.this
+  - aws_ssoadmin_permission_set_inline_policy.no_data
   - aws_ssoadmin_managed_policy_attachment.this
   - aws_ssoadmin_account_assignment.this
   - aws_organizations_policy.guardrails
@@ -16,11 +17,14 @@ create_before_destroy:
   - aws_organizations_policy_attachment.guardrails
   - aws_organizations_policy_attachment.public_storage
 depends_on:
-  # Nobody gets in before the guardrails hold.
+  # Nobody gets in before the guardrails hold and data is denied.
   aws_ssoadmin_account_assignment.this:
     - aws_organizations_policy_attachment.guardrails
     - aws_organizations_policy_attachment.public_storage
     - aws_ssoadmin_managed_policy_attachment.this
+    - aws_ssoadmin_permission_set_inline_policy.no_data
+  # A permission set never holds the right to read without the denial.
+  aws_ssoadmin_managed_policy_attachment.this: [aws_ssoadmin_permission_set_inline_policy.no_data]
   # A failed S3 policy must not leave old claims behind the new SCP.
   aws_organizations_policy.guardrails: [aws_organizations_policy_attachment.public_storage]
   # enforced_by takes the new hash only after both policies are attached.

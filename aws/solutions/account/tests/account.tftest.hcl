@@ -638,6 +638,198 @@ run "access" {
   }
 }
 
+# ReadOnlyAccess and SecurityAudit read data too. The full list is here, so that an action cannot be
+# dropped from the module unseen.
+run "no_data" {
+  command = plan
+
+  variables {
+    access = [
+      { group_id = "906790d2-0000-0000-0000-000000000001", role = "reader" },
+      { group_id = "906790d2-0000-0000-0000-000000000002", role = "auditor" },
+      { group_id = "906790d2-0000-0000-0000-000000000003", role = "billing_reader" },
+    ]
+  }
+
+  # The mock gives every permission set the same ARN.
+  override_resource {
+    target          = aws_ssoadmin_permission_set.this["reader"]
+    override_during = plan
+    values          = { arn = "arn:aws:sso:::permissionSet/ssoins-0a1b2c3d4e5f6071/ps-reader0000000000" }
+  }
+  override_resource {
+    target          = aws_ssoadmin_permission_set.this["auditor"]
+    override_during = plan
+    values          = { arn = "arn:aws:sso:::permissionSet/ssoins-0a1b2c3d4e5f6071/ps-auditor000000000" }
+  }
+
+  assert {
+    condition = { for role, p in aws_ssoadmin_permission_set_inline_policy.no_data : role => reverse(split("/", p.permission_set_arn))[0] } == {
+      auditor = "ps-auditor000000000"
+      reader  = "ps-reader0000000000"
+    }
+    error_message = "reader and auditor each have the denial on their own permission set"
+  }
+  assert {
+    condition = alltrue([
+      for p in aws_ssoadmin_permission_set_inline_policy.no_data :
+      alltrue([for s in jsondecode(p.inline_policy).Statement : s.Effect == "Deny" && !can(s.Condition) && !can(s.NotAction)])
+    ])
+    error_message = "the inline policy only denies, always"
+  }
+  assert {
+    condition = alltrue([
+      for p in aws_ssoadmin_permission_set_inline_policy.no_data :
+      one([for s in jsondecode(p.inline_policy).Statement : s.Resource if s.Sid == "Data"]) == "*"
+    ])
+    error_message = "data is denied on every resource, the state bucket included"
+  }
+  assert {
+    condition = alltrue([
+      for p in aws_ssoadmin_permission_set_inline_policy.no_data :
+      toset(one([for s in jsondecode(p.inline_policy).Statement : s.Action if s.Sid == "Data"])) == toset([
+        "aoss:APIAccessAll",
+        "appsync:ListApiKeys",
+        "athena:BatchGetQueryExecution",
+        "athena:GetCalculationExecution*",
+        "athena:GetQuery*",
+        "athena:GetSession*",
+        "autoscaling:DescribeLaunchConfigurations",
+        "batch:DescribeJobDefinitions",
+        "bedrock:GetAgentMemory",
+        "bedrock:GetInvocationStep",
+        "bedrock:Retrieve*",
+        "cassandra:Select",
+        "codeartifact:GetPackageVersionAsset",
+        "codeartifact:ReadFromRepository",
+        "codebuild:BatchGetBuilds",
+        "codebuild:BatchGetProjects",
+        "codecommit:GetBlob",
+        "codecommit:GetFile",
+        "codecommit:GitPull",
+        "cognito-idp:AdminGetUser",
+        "cognito-idp:DescribeUserPoolClient",
+        "cognito-idp:ListUsers",
+        "cognito-idp:ListUsersInGroup",
+        "dax:BatchGetItem",
+        "dax:GetItem",
+        "dax:Query",
+        "dax:Scan",
+        "dynamodb:BatchGetItem",
+        "dynamodb:GetItem",
+        "dynamodb:GetRecords",
+        "dynamodb:PartiQLSelect",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "ebs:GetSnapshotBlock",
+        "ec2:DescribeInstanceAttribute",
+        "ec2:DescribeLaunchTemplateVersions",
+        "ec2:GetConsoleScreenshot",
+        "ec2:GetLaunchTemplateData",
+        "ec2:GetPasswordData",
+        "ecr-public:BatchGetImage",
+        "ecr-public:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecs:DescribeTaskDefinition",
+        "elasticbeanstalk:DescribeConfigurationSettings",
+        "es:ESHttp*",
+        "geo:BatchGetDevicePosition",
+        "geo:GetDevicePosition*",
+        "geo:ListDevicePositions",
+        "glacier:GetJobOutput",
+        "glue:GetConnection*",
+        "glue:GetStatement",
+        "iot:GetRetainedMessage",
+        "iot:GetThingShadow",
+        "kafka-cluster:ReadData",
+        "kinesis:GetRecords",
+        "kinesis:SubscribeToShard",
+        "kinesisvideo:GetClip",
+        "kinesisvideo:GetDASHStreamingSessionURL",
+        "kinesisvideo:GetHLSStreamingSessionURL",
+        "kinesisvideo:GetImages",
+        "kinesisvideo:GetMedia*",
+        "lakeformation:GetDataAccess",
+        "lakeformation:GetWorkUnitResults",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:GetLayerVersion*",
+        "lambda:ListFunctions",
+        "lambda:ListVersionsByFunction",
+        "mediastore:GetObject",
+        "neptune-db:GetStreamRecords",
+        "neptune-db:ReadDataViaQuery",
+        "neptune-graph:ReadDataViaQuery",
+        "rds-data:*",
+        "redshift-data:GetStatementResult*",
+        "redshift-serverless:GetCredentials",
+        "redshift:GetClusterCredentials*",
+        "rekognition:Get*",
+        "s3-object-lambda:GetObject*",
+        "s3-outposts:GetObject*",
+        "s3:GetDataAccess",
+        "s3:GetObject*",
+        "s3express:CreateSession",
+        "s3tables:GetTableData",
+        "s3vectors:GetVectors",
+        "s3vectors:ListVectors",
+        "s3vectors:QueryVectors",
+        "sagemaker:BatchGetRecord",
+        "sagemaker:GetRecord",
+        "sdb:GetAttributes",
+        "sdb:Select",
+        "secretsmanager:BatchGetSecretValue",
+        "secretsmanager:GetSecretValue",
+        "ses:GetContact",
+        "ses:ListContacts",
+        "sqs:ReceiveMessage",
+        "ssm:GetCommandInvocation",
+        "ssm:GetParameter*",
+        "ssm:ListCommandInvocations",
+        "states:DescribeExecution",
+        "states:GetExecutionHistory",
+        "textract:Get*",
+        "timestream:Select*",
+        "transcribe:Get*",
+      ])
+    ])
+    error_message = "every action that reads data is denied, and nothing else"
+  }
+  assert {
+    condition = alltrue([
+      for p in aws_ssoadmin_permission_set_inline_policy.no_data :
+      one([for s in jsondecode(p.inline_policy).Statement : s if s.Sid == "ApiKeys"]) == {
+        Sid    = "ApiKeys"
+        Effect = "Deny"
+        Action = "apigateway:GET"
+        Resource = [
+          "arn:aws:apigateway:*::/apikeys",
+          "arn:aws:apigateway:*::/apikeys/*",
+          "arn:aws:apigateway:*::/usageplans/*/keys",
+          "arn:aws:apigateway:*::/usageplans/*/keys/*",
+        ]
+      }
+    ])
+    error_message = "API Gateway shows no API keys, and everything else"
+  }
+  # Teams need them to run their app.
+  assert {
+    condition = alltrue(flatten([
+      for p in aws_ssoadmin_permission_set_inline_policy.no_data : [
+        for action in flatten([for s in jsondecode(p.inline_policy).Statement : s.Action]) :
+        !contains(["*", "cloudtrail", "cloudwatch", "logs", "xray"], split(":", action)[0])
+      ]
+    ]))
+    error_message = "logs and metrics stay readable"
+  }
+  # Identity Center takes at most 10,240 characters.
+  assert {
+    condition     = alltrue([for p in aws_ssoadmin_permission_set_inline_policy.no_data : length(p.inline_policy) <= 8000])
+    error_message = "the inline policy keeps well below AWS's limit"
+  }
+}
+
 # Two groups with one role share its permission set, and a group may have two roles.
 run "shared_role" {
   command = plan
