@@ -39,7 +39,7 @@ variables {
 run "private_and_passwordless" {
   assert {
     condition     = azurerm_synapse_workspace.this.azuread_authentication_only == true && azurerm_synapse_workspace.this.sql_administrator_login == null && azurerm_synapse_workspace.this.sql_administrator_login_password == null
-    error_message = "only Entra ID signs in, and no SQL administrator or password is set"
+    error_message = "only Entra ID signs in, and no SQL administrator name or password is set"
   }
 
   assert {
@@ -67,6 +67,17 @@ run "private_and_passwordless" {
     error_message = "the workspace keeps its own files apart from the data"
   }
 
+  # Everything that Azure can only change by making the workspace anew, so that the guard sees it.
+  assert {
+    condition = terraform_data.workspace.triggers_replace == {
+      name                                 = azurerm_synapse_workspace.this.name
+      location                             = azurerm_synapse_workspace.this.location
+      storage_data_lake_gen2_filesystem_id = azurerm_synapse_workspace.this.storage_data_lake_gen2_filesystem_id
+      managed_resource_group_name          = azurerm_synapse_workspace.this.managed_resource_group_name
+    }
+    error_message = "a change that would replace the workspace replaces the guard, which refuses"
+  }
+
   assert {
     condition     = azurerm_synapse_workspace.this.location == "eastus" && azurerm_synapse_workspace.this.tags == tomap({ app = "orders" }) && azurerm_resource_group.this.location == "eastus" && azurerm_resource_group.this.tags == tomap({ app = "orders" })
     error_message = "everything is in the boundary's region with its tags"
@@ -88,7 +99,7 @@ run "private_and_passwordless" {
   }
 
   assert {
-    condition     = length(azurerm_synapse_workspace_sql_aad_admin.this) == 0
+    condition     = length(azurerm_synapse_workspace_sql_aad_admin.this) == 0 && length(azurerm_synapse_workspace_aad_admin.this) == 0 && length(azurerm_role_assignment.sql_admin) == 0
     error_message = "without sql_admin no administrator is set"
   }
 
@@ -147,10 +158,38 @@ run "named" {
     condition     = azurerm_synapse_workspace_sql_aad_admin.this[0].object_id == "44444444-aaaa-bbbb-cccc-444444444444" && azurerm_synapse_workspace_sql_aad_admin.this[0].tenant_id == "00000000-0000-0000-0000-000000000000" && azurerm_synapse_workspace_sql_aad_admin.this[0].synapse_workspace_id == azurerm_synapse_workspace.this.id
     error_message = "the administrator of the SQL endpoint is the one named"
   }
+
+  assert {
+    condition     = azurerm_synapse_workspace_aad_admin.this[0].object_id == "44444444-aaaa-bbbb-cccc-444444444444" && azurerm_synapse_workspace_aad_admin.this[0].tenant_id == "00000000-0000-0000-0000-000000000000" && azurerm_synapse_workspace_aad_admin.this[0].synapse_workspace_id == azurerm_synapse_workspace.this.id
+    error_message = "the workspace's Entra administrator is the same one"
+  }
+
+  # Azure refuses this grant for a person or a group, and the administrators wait for it.
+  assert {
+    condition     = "${azurerm_role_assignment.sql_admin[0].principal_id} ${azurerm_role_assignment.sql_admin[0].principal_type} ${azurerm_role_assignment.sql_admin[0].role_definition_name} ${azurerm_role_assignment.sql_admin[0].scope}" == "44444444-aaaa-bbbb-cccc-444444444444 ServicePrincipal Storage Blob Data Reader ${azurerm_storage_container.data["curated"].id}"
+    error_message = "sql_admin is granted reading of curated as a service principal"
+  }
+}
+
+# Azure takes one grant of a role to an identity on a scope: a reader who is also sql_admin has it
+# already.
+run "admin_is_a_reader" {
+  variables {
+    reader_identities = ["33333333-aaaa-bbbb-cccc-333333333333", "44444444-aaaa-bbbb-cccc-444444444444"]
+    sql_admin         = "44444444-aaaa-bbbb-cccc-444444444444"
+  }
+
+  assert {
+    condition     = [for grant in azurerm_role_assignment.identities : grant.principal_id] == ["33333333-aaaa-bbbb-cccc-333333333333"] && azurerm_role_assignment.sql_admin[0].principal_id == "44444444-aaaa-bbbb-cccc-444444444444"
+    error_message = "the administrator is not granted the same role on curated twice"
+  }
 }
 
 # Every setting with a value that is no default. What reaches the modules is for tests/wiring.yaml.
+# Another name in the same state would be refused, as it is for a team.
 run "wiring" {
+  state_key = "lake"
+
   variables {
     name               = "lake"
     archive_after_days = 45
@@ -170,6 +209,8 @@ run "wiring" {
 
 # The longest name that may be given stays within the limits.
 run "long_name" {
+  state_key = "long"
+
   variables {
     name = "abcdefghij-abcdefghi"
   }
@@ -181,7 +222,8 @@ run "long_name" {
 }
 
 run "no_factory_name" {
-  command = plan
+  state_key = "factory"
+  command   = plan
 
   variables {
     context = {
@@ -197,7 +239,8 @@ run "no_factory_name" {
 }
 
 run "refuses" {
-  command = plan
+  state_key = "refuses"
+  command   = plan
 
   variables {
     name                 = "A"

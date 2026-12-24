@@ -64,7 +64,7 @@ variable "reader_identities" {
 }
 
 variable "sql_admin" {
-  description = "Object ID of the identity that administers the SQL endpoint and lets others query. It can let anyone read all the files here."
+  description = "Object ID of the managed identity or service principal that administers the SQL endpoint and lets others query. A person or group is refused. It can let anyone read all the files here."
   type        = string
   default     = null
 

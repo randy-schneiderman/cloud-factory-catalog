@@ -6,6 +6,15 @@ locals {
   # Unique in all of Azure, as the storage account's name is.
   workspace_name = "${module.workspace_name.value}${substr(sha256(lower(var.context.boundary.cloud_id)), 0, 6)}"
 
+  # What Azure can only change by making the workspace anew. The guard below watches the same.
+  workspace = {
+    name     = local.workspace_name
+    location = var.context.boundary.region
+    # From the name, so that planning calls nothing on the storage's data address.
+    storage_data_lake_gen2_filesystem_id = "https://${module.store.name}.dfs.core.windows.net/workspace"
+    managed_resource_group_name          = "${local.workspace_name}-managed"
+  }
+
   # Writers must be service principals, which Azure checks when told so: no person gets write access.
   # A reader may be a group, so Azure is left to look the type up. toset: an entry may be repeated.
   grants = merge(
@@ -15,7 +24,7 @@ locals {
     container = "landing", role = "Storage Blob Data Reader", principal = id, type = "ServicePrincipal" } },
     { for id in toset(var.transform_identities) : "transform curated ${id}" => {
     container = "curated", role = "Storage Blob Data Contributor", principal = id, type = "ServicePrincipal" } },
-    { for id in toset(var.reader_identities) : "reader ${id}" => {
+    { for id in setsubtract(var.reader_identities, compact([var.sql_admin])) : "reader ${id}" => {
     container = "curated", role = "Storage Blob Data Reader", principal = id, type = null } },
   )
 }
@@ -95,17 +104,15 @@ module "dfs_endpoint" {
   private_dns_zones = var.private_dns_zones
 }
 
-# Serverless SQL only: no dedicated pool is ever made. No SQL administrator and no password exist,
-# since only Entra ID signs in.
+# Serverless SQL only: no dedicated pool is ever made. Only Entra ID signs in, and no password is set.
 resource "azurerm_synapse_workspace" "this" {
-  name                = local.workspace_name
+  name                = local.workspace.name
   resource_group_name = azurerm_resource_group.this.name
-  location            = var.context.boundary.region
+  location            = local.workspace.location
   tags                = var.context.tags
 
-  # From the name, so that planning calls nothing on the storage's data address.
-  storage_data_lake_gen2_filesystem_id = "https://${module.store.name}.dfs.core.windows.net/workspace"
-  managed_resource_group_name          = "${local.workspace_name}-managed"
+  storage_data_lake_gen2_filesystem_id = local.workspace.storage_data_lake_gen2_filesystem_id
+  managed_resource_group_name          = local.workspace.managed_resource_group_name
 
   azuread_authentication_only          = true
   public_network_access_enabled        = false
@@ -116,9 +123,11 @@ resource "azurerm_synapse_workspace" "this" {
     type = "SystemAssigned"
   }
 
+  # No prevent_destroy here: a workspace that Azure failed to make is tainted, and must be made
+  # again. terraform_data.workspace refuses the changes that would replace a good one.
   lifecycle {
-    # A new name would replace the workspace, with the SQL objects the team made in it.
-    prevent_destroy = true
+    # None is asked for, so Azure gives a name of its own, which would otherwise replace the workspace.
+    ignore_changes = [sql_administrator_login]
 
     precondition {
       condition     = !startswith(local.workspace_name, "factory")
@@ -128,6 +137,18 @@ resource "azurerm_synapse_workspace" "this" {
 
   # The workspace's container is in it.
   depends_on = [module.store]
+}
+
+# Refuses a change that would replace the workspace, with the SQL objects the team made in it. It is
+# made after the workspace, so a first run that fails leaves those settings free to change.
+resource "terraform_data" "workspace" {
+  triggers_replace = local.workspace
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [azurerm_synapse_workspace.this]
 }
 
 module "sql_endpoint" {
@@ -155,6 +176,19 @@ resource "azurerm_storage_account_network_rules" "this" {
   }
 }
 
+# Azure makes this grant only for a service principal, a managed identity included. The
+# administrators wait for it, so that a person or a group is never made one.
+resource "azurerm_role_assignment" "sql_admin" {
+  count = var.sql_admin == null ? 0 : 1
+
+  scope                = azurerm_storage_container.data["curated"].id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = var.sql_admin
+  principal_type       = "ServicePrincipal"
+}
+
+# Azure has two administrator settings, and which of them serverless SQL goes by is not proven: the
+# same identity is set in both.
 resource "azurerm_synapse_workspace_sql_aad_admin" "this" {
   count = var.sql_admin == null ? 0 : 1
 
@@ -162,6 +196,19 @@ resource "azurerm_synapse_workspace_sql_aad_admin" "this" {
   login                = "sql-admin"
   object_id            = var.sql_admin
   tenant_id            = data.azurerm_client_config.current.tenant_id
+
+  depends_on = [azurerm_role_assignment.sql_admin]
+}
+
+resource "azurerm_synapse_workspace_aad_admin" "this" {
+  count = var.sql_admin == null ? 0 : 1
+
+  synapse_workspace_id = azurerm_synapse_workspace.this.id
+  login                = "sql-admin"
+  object_id            = var.sql_admin
+  tenant_id            = data.azurerm_client_config.current.tenant_id
+
+  depends_on = [azurerm_role_assignment.sql_admin]
 }
 
 # Made after everything that stays on a removal. The account's policy refuses to delete a container, so
@@ -180,7 +227,7 @@ resource "azurerm_storage_container" "data" {
     module.dfs_endpoint,
     module.sql_endpoint,
     azurerm_storage_account_network_rules.this,
-    azurerm_synapse_workspace_sql_aad_admin.this,
+    terraform_data.workspace,
   ]
 }
 

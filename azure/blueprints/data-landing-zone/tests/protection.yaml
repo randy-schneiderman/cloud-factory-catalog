@@ -1,7 +1,10 @@
 resources:
   - azurerm_resource_group.this
   - azurerm_synapse_workspace.this
+  - terraform_data.workspace
   - azurerm_synapse_workspace_sql_aad_admin.this
+  - azurerm_synapse_workspace_aad_admin.this
+  - azurerm_role_assignment.sql_admin
   - azurerm_storage_account_network_rules.this
   - azurerm_storage_container.data
   - azurerm_role_assignment.identities
@@ -13,14 +16,23 @@ resources:
   - module.blob_endpoint
   - module.dfs_endpoint
   - module.sql_endpoint
-prevent_destroy: [azurerm_synapse_workspace.this]
-# The account's policy refuses to delete a data container, so a removal stops there and keeps all of
-# this.
+# The guard, not the workspace: one that Azure failed to make must be made again.
+prevent_destroy: [terraform_data.workspace]
+# Azure gives a name of its own for the SQL administrator that none was asked for, and a name that
+# differs would replace the workspace.
+ignore_changes: {azurerm_synapse_workspace.this: [sql_administrator_login]}
 depends_on:
+  # Made once the workspace is, so that a first run that fails leaves the name free to change.
+  terraform_data.workspace: [azurerm_synapse_workspace.this]
+  # Azure refuses the grant for a person or a group, so they are never made administrator.
+  azurerm_synapse_workspace_sql_aad_admin.this: [azurerm_role_assignment.sql_admin]
+  azurerm_synapse_workspace_aad_admin.this: [azurerm_role_assignment.sql_admin]
+  # The account's policy refuses to delete a data container, so a removal stops there and keeps all
+  # of this.
   azurerm_storage_container.data:
     - azurerm_resource_group.this
     - azurerm_synapse_workspace.this
-    - azurerm_synapse_workspace_sql_aad_admin.this
+    - terraform_data.workspace
     - azurerm_storage_account_network_rules.this
     - module.store
     - module.blob_endpoint

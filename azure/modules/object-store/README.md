@@ -37,9 +37,13 @@ sign-in, but the account can be reached from outside, so that teams and pipeline
 
 ## What the apply needs
 
-Whoever applies must be able to reach the account's data endpoints (such as
-`<name>.blob.core.windows.net`) from where Terraform runs, and must hold the blob and queue data
-roles that `boundary` grants the deploy identity. Not proven live.
+Whoever applies must hold the blob and queue data roles that `boundary` grants the deploy identity.
+
+With the provider version tested, the account, its containers and its rules are made through Azure
+Resource Manager, and no data address (such as `<name>.blob.core.windows.net`) is called, so the
+apply needs no network path to them, also with `public_access = false`. Seen against a local
+stand-in for Azure only. If Azure's real answers make the provider call one, an apply from outside
+the company network fails on an account with `public_access = false`. Not proven live.
 
 ## The account name
 
