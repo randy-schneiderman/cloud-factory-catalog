@@ -3,8 +3,9 @@ locals {
   subnets   = { for id in var.context.network.subnets : split("/", id)[10] => id }
   subnet_id = var.subnet == null ? var.context.network.subnets[0] : local.subnets[var.subnet]
 
+  # None has a temporary disk: Azure refuses a resize between sizes with one and without.
   sizes = {
-    small  = "Standard_B2s"
+    small  = "Standard_B2als_v2"
     medium = "Standard_D2s_v5"
     large  = "Standard_D4s_v5"
   }
@@ -191,6 +192,14 @@ resource "azurerm_recovery_services_vault" "this" {
   storage_mode_type             = "ZoneRedundant"
   public_network_access_enabled = false
 
+  # Failed jobs raise Azure Monitor alerts. Azure has retired the classic alerts, which the provider
+  # would otherwise turn on with this block.
+  monitoring {
+    alerts_for_all_job_failures_enabled            = true
+    alerts_for_critical_operation_failures_enabled = false
+    email_notifications_for_site_recovery_enabled  = false
+  }
+
   # For a restore to a staging storage account, which the platform team grants by hand.
   identity {
     type = "SystemAssigned"
@@ -229,4 +238,6 @@ resource "azurerm_backup_protected_vm" "this" {
   recovery_vault_name = azurerm_recovery_services_vault.this.name
   source_vm_id        = azurerm_linux_virtual_machine.this.id
   backup_policy_id    = azurerm_backup_policy_vm.this.id
+  # A run turns backups on again if someone stopped or suspended them.
+  protection_state = "Protected"
 }

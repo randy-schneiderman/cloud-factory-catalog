@@ -55,9 +55,31 @@ run "private" {
     error_message = "the security group must be on the machine's interface"
   }
 
+  # None of the three sizes has a temporary disk: Azure refuses a resize between sizes with one and without.
   assert {
-    condition     = azurerm_linux_virtual_machine.this.size == "Standard_B2s" && azurerm_linux_virtual_machine.this.os_disk[0].disk_size_gb == 50 && azurerm_linux_virtual_machine.this.custom_data == null
+    condition     = azurerm_linux_virtual_machine.this.size == "Standard_B2als_v2" && azurerm_linux_virtual_machine.this.os_disk[0].disk_size_gb == 50 && azurerm_linux_virtual_machine.this.custom_data == null
     error_message = "a small machine with the default disk, and nothing to run at first start"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.os_disk[0].storage_account_type == "StandardSSD_LRS"
+    error_message = "the disk must be a standard SSD"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.allow_extension_operations == true
+    error_message = "the backup extension needs extension operations"
+  }
+
+  # Without a storage account of one's own, the log is in Azure's.
+  assert {
+    condition     = length(azurerm_linux_virtual_machine.this.boot_diagnostics) == 1 && try(azurerm_linux_virtual_machine.this.boot_diagnostics[0].storage_account_uri, null) == null
+    error_message = "boot diagnostics must be on, in storage that Azure manages"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.tags == tomap({ app = "orders" })
+    error_message = "the machine must carry the tags"
   }
 
   assert {
@@ -97,6 +119,38 @@ run "backups" {
     error_message = "the machine must be protected by this policy in this vault"
   }
 
+  assert {
+    condition     = azurerm_backup_protected_vm.this.protection_state == "Protected"
+    error_message = "backups must be on"
+  }
+
+  # Either list would leave a disk out of the backup.
+  assert {
+    condition     = azurerm_backup_protected_vm.this.exclude_disk_luns == null && azurerm_backup_protected_vm.this.include_disk_luns == null
+    error_message = "every disk must be backed up"
+  }
+
+  assert {
+    condition     = azurerm_backup_policy_vm.this.timezone == "UTC" && azurerm_backup_policy_vm.this.backup[0].time == "23:00"
+    error_message = "the backup must run at 23:00 UTC, as the README says"
+  }
+
+  assert {
+    condition     = one(azurerm_recovery_services_vault.this.monitoring).alerts_for_all_job_failures_enabled == true
+    error_message = "a failed backup job must raise an alert"
+  }
+
+  # A restore into a staging storage account goes through it.
+  assert {
+    condition     = one(azurerm_recovery_services_vault.this.identity).type == "SystemAssigned"
+    error_message = "the vault must have an identity of its own"
+  }
+
+  assert {
+    condition     = azurerm_recovery_services_vault.this.tags == tomap({ app = "orders" })
+    error_message = "the vault must carry the tags"
+  }
+
   # Immutable: Azure refuses to delete backups, so a removal stops there. Not locked, so that it can be
   # removed on purpose.
   assert {
@@ -111,6 +165,26 @@ run "backups" {
   }
 }
 
+# Settings that are not the defaults must reach the resources.
+run "other_disk_and_subnet" {
+  state_key = "other"
+
+  variables {
+    disk_gb = 200
+    subnet  = "data"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.os_disk[0].disk_size_gb == 200
+    error_message = "disk_gb must be the size of the disk"
+  }
+
+  assert {
+    condition     = azurerm_network_interface.this.ip_configuration[0].subnet_id == var.context.network.subnets[1]
+    error_message = "subnet must pick the subnet of that name"
+  }
+}
+
 # A state of its own: the machine of the runs above was made without a script.
 run "first_start" {
   state_key = "scripted"
@@ -121,8 +195,13 @@ run "first_start" {
   }
 
   assert {
-    condition     = azurerm_linux_virtual_machine.this.custom_data == base64encode("#!/bin/sh\necho one\n") && azurerm_linux_virtual_machine.this.size == "Standard_D4s_v5"
+    condition     = azurerm_linux_virtual_machine.this.custom_data == base64encode("#!/bin/sh\necho one\n")
     error_message = "cloud_init must reach the machine as custom data"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.size == "Standard_D4s_v5"
+    error_message = "large must be Standard_D4s_v5"
   }
 }
 
@@ -136,8 +215,13 @@ run "changed_script" {
   }
 
   assert {
-    condition     = azurerm_linux_virtual_machine.this.custom_data == base64encode("#!/bin/sh\necho one\n") && azurerm_linux_virtual_machine.this.size == "Standard_D2s_v5"
+    condition     = azurerm_linux_virtual_machine.this.custom_data == base64encode("#!/bin/sh\necho one\n")
     error_message = "a later cloud_init must change nothing"
+  }
+
+  assert {
+    condition     = azurerm_linux_virtual_machine.this.size == "Standard_D2s_v5"
+    error_message = "medium must be Standard_D2s_v5"
   }
 }
 
