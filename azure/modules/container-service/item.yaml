@@ -21,7 +21,7 @@ settings:
       additionalProperties: {type: string}
       propertyNames:
         type: string
-        not: {pattern: "^(CONTAINER_APP_.*|IDENTITY_ENDPOINT|IDENTITY_HEADER)$"}
+        not: {type: string, pattern: "^(CONTAINER_APP_.*|IDENTITY_ENDPOINT|IDENTITY_HEADER)$"}
       default: {}
     identity_id: {type: string}
     app_subnet_id: {type: string}
