@@ -41,6 +41,25 @@ run "complete" {
     condition     = output.cloud_id == "acme-orders-dev" && output.enforced_by != null
     error_message = "with everything made the project is handed on"
   }
+
+  assert {
+    condition     = terraform_data.applied.input == sha256(jsonencode({ policies = local.policies, default_grants = local.default_grants, audit_bucket = local.audit_bucket }))
+    error_message = "the hash must cover every policy and the destination of the logs"
+  }
+}
+
+run "default_grants_missing" {
+  state_key = "default_grants_missing"
+
+  override_resource {
+    target = google_org_policy_policy.default_grants
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.cloud_id == null && output.enforced_by == null
+    error_message = "the project must not be handed on"
+  }
 }
 
 run "guardrail_missing" {

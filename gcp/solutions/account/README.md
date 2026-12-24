@@ -41,6 +41,10 @@ the network and all APIs but Compute Engine, which the provider itself
 | `audit_logs` = `central` | none: a log sink, [below](#audit-logs) |
 | `required_tags` | none: nothing in the cloud checks it |
 
+One more policy is always there, whatever the guardrails say, and no exception lifts it:
+`iam.automaticIamGrantsForDefaultServiceAccounts`, on. See
+[default service accounts](#default-service-accounts).
+
 `enforced_by` is `cloud` for a value the policies above hold, and `pipeline` for `required_tags` and
 for any value that restricts nothing: `allowed`, `optional` or `local`.
 
@@ -99,16 +103,16 @@ and so are resources whose location counts as `global`, such as a secret replica
 
 ### Default service accounts
 
-In an older organization, a project's default Compute Engine service account gets `roles/editor` by
-itself, and every VM may use it. The provider enables the Compute Engine API while it makes the
-project, to remove the default network, so this happens before any policy can be set on the project.
+In an older organization, a project's default service accounts, such as Compute Engine's and App
+Engine's, get `roles/editor` by themselves, and every VM may use Compute Engine's.
 
-The module takes the role away from the default service accounts once their APIs are on. It does so
-once: it does not notice if the role is given back, and does not cover the account of an API
-enabled later, such as App Engine's.
+The module puts `iam.automaticIamGrantsForDefaultServiceAccounts` on the project before the APIs it
+enables. So the default account of a service that is switched on later gets no role, and whoever needs
+it must grant the roles. The company does not have to set this policy itself for the boundaries' projects.
 
-So also set `iam.automaticIamGrantsForDefaultServiceAccounts` in the company's own `policies`, on
-the top places. Google sets it by default for organizations made since May 2024.
+One account is older than the policy: the provider enables the Compute Engine API while it makes the
+project, to remove the default network. So the module also takes the role away from the default service
+accounts once their APIs are on. It does so once: it does not notice if the role is given back.
 
 ## Access
 
@@ -180,6 +184,8 @@ Google's APIs only. From documentation, not from a real organization:
 - That 60 seconds is long enough for the service agents and the default service accounts to exist.
   If a grant fails for that reason, apply again.
 - That the default service accounts lose `roles/editor`. The provider calls this best effort.
+- That `iam.automaticIamGrantsForDefaultServiceAccounts` on the project stops the grant, also for an
+  account made some time after it, such as App Engine's. From documentation and memory.
 - The values of the policies, and that Google returns them as written. If it does not, every plan
   shows a change.
 - Whether `public_ip` = `denied` also stops Private Service Connect endpoints. They are internal, so

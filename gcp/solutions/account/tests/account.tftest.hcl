@@ -135,6 +135,20 @@ run "default_service_accounts" {
   }
 }
 
+run "default_grants" {
+  assert {
+    condition = (google_org_policy_policy.default_grants.parent == "projects/acme-orders-dev" &&
+      google_org_policy_policy.default_grants.name == "projects/acme-orders-dev/policies/iam.automaticIamGrantsForDefaultServiceAccounts" &&
+      length(google_org_policy_policy.default_grants.spec) == 1 &&
+      length(google_org_policy_policy.default_grants.dry_run_spec) == 0 &&
+      google_org_policy_policy.default_grants.spec[0].reset != true &&
+      length(google_org_policy_policy.default_grants.spec[0].rules) == 1 &&
+      length(google_org_policy_policy.default_grants.spec[0].rules[0].condition) == 0 &&
+    google_org_policy_policy.default_grants.spec[0].rules[0].enforce == "TRUE")
+    error_message = "no default service account may get a role by itself in this project"
+  }
+}
+
 run "policies" {
   assert {
     condition = toset(keys(google_org_policy_policy.guardrail)) == toset([
@@ -496,5 +510,33 @@ run "no_network" {
   assert {
     condition     = length(google_project_service.this) == 5
     error_message = "the APIs are enabled without a network too, so that adding one needs no other change"
+  }
+}
+
+# No guardrail's: with all of them off the project has it still.
+run "default_grants_without_guardrails" {
+  variables {
+    guardrails = {
+      allowed_regions    = ["us-east1"]
+      public_ip          = "allowed"
+      public_storage     = "allowed"
+      identity_keys      = "allowed"
+      encryption_at_rest = "optional"
+      audit_logs         = "local"
+      required_tags      = []
+    }
+    log_destination = null
+  }
+
+  assert {
+    condition = (google_org_policy_policy.default_grants.parent == "projects/acme-orders-dev" &&
+      google_org_policy_policy.default_grants.name == "projects/acme-orders-dev/policies/iam.automaticIamGrantsForDefaultServiceAccounts" &&
+      length(google_org_policy_policy.default_grants.spec) == 1 &&
+      length(google_org_policy_policy.default_grants.dry_run_spec) == 0 &&
+      google_org_policy_policy.default_grants.spec[0].reset != true &&
+      length(google_org_policy_policy.default_grants.spec[0].rules) == 1 &&
+      length(google_org_policy_policy.default_grants.spec[0].rules[0].condition) == 0 &&
+    google_org_policy_policy.default_grants.spec[0].rules[0].enforce == "TRUE")
+    error_message = "no default service account may get a role by itself in this project"
   }
 }

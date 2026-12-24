@@ -101,9 +101,11 @@ First-time setup:
 - [ ] The request for the Cloud Run service agent makes it, its three roles are enough, and 60 seconds
   is long enough for the service agents and default service accounts to exist. *If a grant fails:*
   apply again, and lengthen the wait. (`account`)
-- [ ] The default service accounts no longer have `roles/editor`. *If they do:* set
-  `iam.automaticIamGrantsForDefaultServiceAccounts` in the company's policies, which should be set in
-  any case. (`account`)
+- [ ] The default service accounts no longer have `roles/editor`. *If one does:* take the role away by
+  hand. (`account`)
+- [ ] Turn App Engine's API on and make the app: its default service account has no `roles/editor`.
+  *If it has:* see that the project's policy `iam.automaticIamGrantsForDefaultServiceAccounts` is in
+  force, and take the role away by hand. (`account`)
 - [ ] The custom role `factoryBillingReader` is made, though `account` does not enable the IAM API in
   the project, and a group with only it can see the project's costs. (`account`)
 - [ ] With `public_ip` `denied`, try a VM with an external address, a public Cloud SQL instance, an

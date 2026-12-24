@@ -4,10 +4,11 @@
 # in a new project, or else the claims of the run before.
 
 locals {
-  claimed = sha256(jsonencode({ policies = local.policies, audit_bucket = local.audit_bucket }))
+  claimed = sha256(jsonencode({ policies = local.policies, default_grants = local.default_grants, audit_bucket = local.audit_bucket }))
 
   guarded = terraform_data.applied.output == local.claimed && alltrue([for id in concat(
     values(google_org_policy_policy.guardrail)[*].id,
+    [google_org_policy_policy.default_grants.id],
     google_storage_bucket_iam_member.audit_writer[*].id,
     [google_project_default_service_accounts.this.id],
   ) : id != ""])
@@ -19,6 +20,7 @@ resource "terraform_data" "applied" {
 
   depends_on = [
     google_org_policy_policy.guardrail,
+    google_org_policy_policy.default_grants,
     google_logging_project_sink.audit,
     google_storage_bucket_iam_member.audit_writer,
     google_project_default_service_accounts.this,

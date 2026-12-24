@@ -14,7 +14,7 @@ resource "google_project" "this" {
   }
 }
 
-# The contract's list, and nothing else. Whoever needs another API enables it. The guardrails come
+# The contract's list, and nothing else. Whoever needs another API enables it. The policies come
 # first: only with an API can anything be made in the project.
 resource "google_project_service" "this" {
   for_each = toset([
@@ -29,11 +29,12 @@ resource "google_project_service" "this" {
   service            = each.key
   disable_on_destroy = false
 
-  depends_on = [google_org_policy_policy.guardrail]
+  depends_on = [google_org_policy_policy.guardrail, google_org_policy_policy.default_grants]
 }
 
-# In an older organization the default Compute Engine service account gets roles/editor by itself,
-# before any policy can be set on the project. This takes it away again, once.
+# In an older organization the default Compute Engine service account gets roles/editor by itself. The
+# provider enables that API while it makes the project, so the account exists before any policy can.
+# This takes the role away again, once.
 resource "google_project_default_service_accounts" "this" {
   project        = google_project.this.project_id
   action         = "DEPRIVILEGE"

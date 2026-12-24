@@ -6,6 +6,7 @@ resources:
   - google_logging_project_sink.audit
   - google_storage_bucket_iam_member.audit_writer
   - google_org_policy_policy.guardrail
+  - google_org_policy_policy.default_grants
   - google_project.this
   - google_project_service.this
   - google_project_default_service_accounts.this
@@ -22,8 +23,9 @@ prevent_destroy: [google_project.this]
 # The new grant has the same identity as the old one, so replacing it first would leave none.
 no_create_before_destroy: [google_storage_bucket_iam_member.audit_writer]
 depends_on:
-  # The guardrails are in place before the APIs, and so before anything can be made.
-  google_project_service.this: [google_org_policy_policy.guardrail]
+  # The policies are in place before the APIs, and so before anything can be made, and before any
+  # API that brings a default service account.
+  google_project_service.this: [google_org_policy_policy.guardrail, google_org_policy_policy.default_grants]
   google_workload_identity_service_agent.cloud_run: [google_project_service.this]
   # Google refuses a grant to a service agent that does not exist yet.
   time_sleep.service_agents:
@@ -38,6 +40,7 @@ depends_on:
   # cloud_id and enforced_by move on only after all of these.
   terraform_data.applied:
     - google_org_policy_policy.guardrail
+    - google_org_policy_policy.default_grants
     - google_logging_project_sink.audit
     - google_storage_bucket_iam_member.audit_writer
     - google_project_default_service_accounts.this

@@ -133,9 +133,9 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   - It can attach `factory-deploy` itself to a VM, a Cloud Run service or a job. Code there then has
     the deploy identity's rights without GitHub, the workflow or an approval, and keeps them after
     `deploy_subject` changes. The rights are the same, and so are the denials.
-  - **So put no stronger service account in the project.** Set
-    `iam.automaticIamGrantsForDefaultServiceAccounts` in the company's policies, so that no default
-    service account gets `roles/editor`.
+  - **So put no stronger service account in the project.** `account` keeps the default service accounts
+    from getting `roles/editor` by themselves,
+    [with a policy and a one-time removal](../account/README.md#default-service-accounts).
   - The same goes for GKE nodes and BigQuery scheduled queries: each can run as any service account
     of the project.
 - **Perhaps read other buckets through a model.** A call to a model can name a file as `gs://...`. By

@@ -57,3 +57,21 @@ resource "google_org_policy_policy" "guardrail" {
     }
   }
 }
+
+# Belongs to no guardrail, so no value and no exception lifts it: no default service account of this
+# project gets a role by itself. In place before the APIs that bring such an account. Compute Engine's
+# is older than the project's first policy, see main.tf.
+locals {
+  default_grants = { constraint = "iam.automaticIamGrantsForDefaultServiceAccounts", enforce = "TRUE" }
+}
+
+resource "google_org_policy_policy" "default_grants" {
+  parent = "projects/${google_project.this.project_id}"
+  name   = "projects/${google_project.this.project_id}/policies/${local.default_grants.constraint}"
+
+  spec {
+    rules {
+      enforce = local.default_grants.enforce
+    }
+  }
+}
