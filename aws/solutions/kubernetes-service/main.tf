@@ -1,6 +1,5 @@
 locals {
-  account_id  = var.context.boundary.cloud_id
-  deploy_role = "arn:aws:iam::${local.account_id}:role/factory-deploy"
+  account_id = var.context.boundary.cloud_id
 
   # What AWS lists for the role of a cluster in Auto Mode. With them EKS makes and removes nodes,
   # volumes and load balancers as this role.
@@ -137,7 +136,8 @@ resource "aws_eks_cluster" "this" {
   }
 
   # The identity that makes the cluster would be its administrator without any resource to show for
-  # it, and that choice cannot be changed later. The access entry below says it instead.
+  # it, and that choice cannot be changed later. So nobody gets in but the roles in deployers: the
+  # pipeline needs no way in, and the platform team makes itself an entry when it needs one.
   access_config {
     authentication_mode                         = "API"
     bootstrap_cluster_creator_admin_permissions = false
@@ -184,24 +184,6 @@ resource "aws_eks_cluster" "this" {
     module.backend,
     aws_cloudwatch_log_group.this,
   ]
-}
-
-# The pipeline's role administers the cluster.
-resource "aws_eks_access_entry" "deploy" {
-  cluster_name  = aws_eks_cluster.this.name
-  principal_arn = local.deploy_role
-}
-
-resource "aws_eks_access_policy_association" "deploy" {
-  cluster_name  = aws_eks_cluster.this.name
-  principal_arn = local.deploy_role
-  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
-
-  access_scope {
-    type = "cluster"
-  }
-
-  depends_on = [aws_eks_access_entry.deploy]
 }
 
 # Who may deploy. Edit is the smallest of AWS's policies that lets a role deploy, and it counts in the

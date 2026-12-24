@@ -16,14 +16,14 @@ variable "name" {
 }
 
 variable "namespace" {
-  description = "Kubernetes namespace of the workload that gets the cloud identity."
+  description = "Kubernetes namespace of the workload that gets the cloud identity. Not one of Kubernetes itself (kube-)."
   type        = string
   default     = "default"
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.namespace))
-    error_message = "namespace must be 1 to 63 lower-case letters, digits or hyphens, not starting or ending with a hyphen."
+    condition     = !startswith(var.namespace, "kube-") && can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.namespace))
+    error_message = "namespace must be 1 to 63 lower-case letters, digits or hyphens, not starting or ending with a hyphen, and not start with kube-."
   }
 }
 
@@ -73,9 +73,11 @@ variable "deployers" {
     error_message = "Each of deployers must be the ARN of an IAM role, such as arn:aws:iam::111122223333:role/acme-orders-dev-runner: no user, no session and no wildcard."
   }
 
+  # The factory's, the company's, AWS's and people's roles, and the administrator roles that the
+  # boundary item protects (its identity.tf).
   validation {
-    condition     = !anytrue([for arn in var.deployers : can(regex("^[^/]*/([Ff][Aa][Cc][Tt][Oo][Rr][Yy]|company/|aws-reserved/|aws-service-role/|.*AWSReservedSSO_)", arn))])
-    error_message = "deployers must not name the factory's roles, the company's under /company/, AWS's own, or those that people sign in with through Identity Center (AWSReservedSSO_...)."
+    condition     = !anytrue([for arn in var.deployers : can(regex("^[^/]*/(([Ff][Aa][Cc][Tt][Oo][Rr][Yy]|company/|aws-reserved/|aws-service-role/|.*AWSReservedSSO_).*|(.*/)?(stacksets-exec-.*|AWSCloudFormationStackSetExecutionRole|AWSControlTowerExecution|AWSAFTExecution|AWSAFTService|OrganizationAccountAccessRole))$", arn))])
+    error_message = "deployers must not name the factory's roles, administrator roles that AWS or the company adds to accounts (such as OrganizationAccountAccessRole), the company's under /company/, AWS's own, or those that people sign in with through Identity Center (AWSReservedSSO_...)."
   }
 
   validation {

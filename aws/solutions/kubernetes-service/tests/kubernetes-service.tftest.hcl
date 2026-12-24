@@ -184,18 +184,8 @@ run "access" {
   }
 
   assert {
-    condition = (
-      aws_eks_access_entry.deploy.principal_arn == "arn:aws:iam::222233334444:role/factory-deploy"
-      && aws_eks_access_policy_association.deploy.principal_arn == "arn:aws:iam::222233334444:role/factory-deploy"
-      && aws_eks_access_policy_association.deploy.policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
-      && aws_eks_access_policy_association.deploy.access_scope[0].type == "cluster"
-    )
-    error_message = "the deploy role administers the cluster"
-  }
-
-  assert {
     condition     = length(aws_eks_access_entry.deployer) == 0 && length(aws_eks_access_policy_association.deployer) == 0
-    error_message = "nobody else has access until deployers names a role"
+    error_message = "nobody has access until deployers names a role: the pipeline has none either"
   }
 }
 
@@ -277,6 +267,86 @@ run "wiring" {
   }
 }
 
+# Applied: what the module leaves unset is unknown in a plan.
+run "in_no_group" {
+  state_key = "in_no_group"
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/acme-orders-dev-vm"]
+  }
+
+  assert {
+    condition     = [for entry in aws_eks_access_entry.deployer : length(entry.kubernetes_groups)] == [0]
+    error_message = "a deployer is in no Kubernetes group, whose rights would count beside its policy"
+  }
+
+  assert {
+    condition     = length(aws_security_group.api.ingress) == 0
+    error_message = "only the rules for api_clients open the API, none written into the group"
+  }
+}
+
+# A VM made in the same run: its role's ARN is not known until apply.
+run "wired_deployer" {
+  command = plan
+
+  module {
+    source = "./tests/wired"
+  }
+
+  assert {
+    condition     = output.cluster_name == "acme-orders-dev-cluster"
+    error_message = "a role that does not exist yet can be named in deployers"
+  }
+}
+
+run "second_account" {
+  command = plan
+
+  variables {
+    context = {
+      boundary   = { cloud = "aws", id = "acme-billing-prod", cloud_id = "333344445555", app = "billing", env = "prod", region = "eu-west-1" }
+      naming     = { pattern = "acme-billing-prod-{resource}" }
+      tags       = {}
+      network    = { id = "vpc-0a1b2c3d4e5f60718", subnets = ["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5061728"] }
+      guardrails = {}
+    }
+    deployers = ["arn:aws:iam::333344445555:role/acme-billing-prod-vm"]
+  }
+
+  assert {
+    condition = (
+      output.backend_storage == "acme-billing-prod-cluster-backend-333344445555"
+      && aws_eks_access_entry.deployer[0].principal_arn == "arn:aws:iam::333344445555:role/acme-billing-prod-vm"
+    )
+    error_message = "the account is the boundary's own"
+  }
+}
+
+run "long_names" {
+  state_key = "long_names"
+
+  variables {
+    context = {
+      boundary   = { cloud = "aws", id = "acme-orders-dev", cloud_id = "222233334444", app = "orders", env = "dev", region = "us-east-1" }
+      naming     = { pattern = "acme-platform-engineering-orders-and-fulfilment-development-environment-shared-{resource}-workloads-emea" }
+      tags       = {}
+      network    = { id = "vpc-0a1b2c3d4e5f60718", subnets = ["subnet-0a1b2c3d4e5f60718", "subnet-0b1c2d3e4f5061728"] }
+      guardrails = {}
+    }
+  }
+
+  assert {
+    condition     = length(output.cluster_name) == 100 && startswith(output.cluster_name, "acme-platform-engineering-")
+    error_message = "a long name is cut to the 100 characters EKS takes"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.this.name == "/aws/eks/${output.cluster_name}/cluster" && aws_eks_pod_identity_association.workload.cluster_name == output.cluster_name
+    error_message = "the log group and the identity go by the name as cut"
+  }
+}
+
 # Edit, in the workload's namespace alone, on the cluster itself.
 run "deployers" {
   command = plan
@@ -339,6 +409,66 @@ run "deployer_is_a_person" {
   expect_failures = [var.deployers]
 }
 
+run "deployer_is_stack_sets" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/AWSCloudFormationStackSetExecutionRole"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_control_tower" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/AWSControlTowerExecution"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_aft_execution" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/AWSAFTExecution"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_aft_service" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/AWSAFTService"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_organization_access" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/OrganizationAccountAccessRole"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_own_stack_sets" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/stacksets-exec-0a1b2c3d"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
 run "one_subnet" {
   command = plan
 
@@ -396,6 +526,17 @@ run "wired_namespace" {
 
   variables {
     namespace = "Shop"
+  }
+
+  expect_failures = [var.namespace]
+}
+
+run "namespace_of_kubernetes" {
+  command = plan
+
+  variables {
+    namespace = "kube-system"
+    deployers = ["arn:aws:iam::222233334444:role/acme-orders-dev-vm"]
   }
 
   expect_failures = [var.namespace]
