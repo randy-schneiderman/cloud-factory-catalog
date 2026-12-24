@@ -333,6 +333,18 @@ locals {
       details = { actionNames = ["delete"], cascadeBehaviors = { resourceGroup = "deny" } }
     }
   })
+
+  # Resources of their own, which Terraform deletes before it is refused the server or the account.
+  keep_inside_rule = jsonencode({
+    if = { field = "type", in = [
+      "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+      "Microsoft.Storage/storageAccounts/blobServices/containers",
+    ] }
+    then = {
+      effect  = "denyAction"
+      details = { actionNames = ["delete"] }
+    }
+  })
 }
 
 module "keep_name" {
@@ -356,9 +368,38 @@ resource "azurerm_policy_definition" "keep" {
 
 resource "azurerm_subscription_policy_assignment" "keep" {
   name                 = "factory-keep-data"
-  display_name         = "Cloud factory: refuse deleting databases, machines, clusters and storage accounts"
+  display_name         = "Cloud factory: refuse deleting database servers, machines, clusters and storage accounts"
   subscription_id      = local.subscription
   policy_definition_id = azurerm_policy_definition.keep.id
+  enforce              = true
+
+  depends_on = [time_sleep.placed]
+}
+
+module "keep_inside_name" {
+  source = "../../modules/names"
+
+  pattern    = "factory-keep-inside-{resource}"
+  name       = var.boundary.id
+  max_length = 64
+}
+
+# Apart from the one above, since these have no tags and no location: the mode Indexed leaves them out, and
+# cascadeBehaviors needs that mode.
+resource "azurerm_policy_definition" "keep_inside" {
+  name                = module.keep_inside_name.value
+  management_group_id = var.boundary.place_id
+  display_name        = "Cloud factory, keep the databases and containers of ${var.boundary.id}"
+  policy_type         = "Custom"
+  mode                = "All"
+  policy_rule         = local.keep_inside_rule
+}
+
+resource "azurerm_subscription_policy_assignment" "keep_inside" {
+  name                 = "factory-keep-inside"
+  display_name         = "Cloud factory: refuse deleting databases and containers inside a server or an account"
+  subscription_id      = local.subscription
+  policy_definition_id = azurerm_policy_definition.keep_inside.id
   enforce              = true
 
   depends_on = [time_sleep.placed]

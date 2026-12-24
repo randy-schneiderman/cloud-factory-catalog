@@ -223,6 +223,29 @@ run "keep_data" {
   }
 }
 
+run "keep_inside" {
+
+  assert {
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.keep_inside.policy_rule)) == jsonencode({ if = { field = "type", in = ["Microsoft.DBforPostgreSQL/flexibleServers/databases", "Microsoft.Storage/storageAccounts/blobServices/containers"] }, then = { effect = "denyAction", details = { actionNames = ["delete"] } } })
+    error_message = "deleting a database or a container must be refused too: Terraform deletes them before the server or the account"
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.keep_inside.mode == "All" && azurerm_policy_definition.keep_inside.policy_type == "Custom"
+    error_message = "the mode Indexed leaves out types without tags or a location, such as these"
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.keep_inside.name == "factory-keep-inside-acme-orders-dev" && azurerm_policy_definition.keep_inside.management_group_id == "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"
+    error_message = "the definition belongs to this boundary and sits in its place, above the subscription"
+  }
+
+  assert {
+    condition     = azurerm_subscription_policy_assignment.keep_inside.name == "factory-keep-inside" && azurerm_subscription_policy_assignment.keep_inside.policy_definition_id == azurerm_policy_definition.keep_inside.id && azurerm_subscription_policy_assignment.keep_inside.subscription_id == "/subscriptions/33333333-3333-3333-3333-333333333333" && azurerm_subscription_policy_assignment.keep_inside.enforce && length(coalesce(azurerm_subscription_policy_assignment.keep_inside.not_scopes, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.keep_inside.resource_selectors, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.keep_inside.overrides, [])) == 0
+    error_message = "the definition is assigned to this whole subscription"
+  }
+}
+
 # On the state of the run before, so this fails if a change is ignored.
 run "regions_changed" {
 
@@ -335,6 +358,11 @@ run "nothing_restricted" {
   }
 
   assert {
+    condition     = jsondecode(azurerm_policy_definition.keep_inside.policy_rule).then.effect == "denyAction" && length(jsondecode(azurerm_policy_definition.keep_inside.policy_rule).if.in) == 2 && azurerm_subscription_policy_assignment.keep_inside.enforce
+    error_message = "no exception may lift the rule that keeps databases and containers"
+  }
+
+  assert {
     condition     = jsondecode(azurerm_policy_definition.keep.policy_rule).then.effect == "denyAction" && length(jsondecode(azurerm_policy_definition.keep.policy_rule).if.in) == 4 && azurerm_subscription_policy_assignment.keep.enforce
     error_message = "no exception may lift the rule that keeps data"
   }
@@ -367,7 +395,7 @@ run "long_id" {
   }
 
   assert {
-    condition     = length(azurerm_policy_definition.own.name) == 64 && length(azurerm_policy_definition.keep.name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
+    condition     = length(azurerm_policy_definition.own.name) == 64 && length(azurerm_policy_definition.keep.name) == 64 && length(azurerm_policy_definition.keep_inside.name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
     error_message = "the longest boundary ID the factory allows must work"
   }
 }
