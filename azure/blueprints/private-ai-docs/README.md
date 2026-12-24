@@ -31,7 +31,8 @@ of your image, and so is making [the search index](#the-search-index). Nothing i
 Built from [`container-service`](../../modules/container-service/README.md),
 [`object-store`](../../modules/object-store/README.md),
 [`private-endpoint`](../../modules/private-endpoint/README.md),
-[`workload-identity`](../../modules/workload-identity/README.md) and `names`. Their READMEs have the details.
+[`workload-identity`](../../modules/workload-identity/README.md) and
+[`names`](../../modules/names/README.md). Their READMEs have the details.
 
 ## What the app gets
 
@@ -181,8 +182,8 @@ Azure storage library.
 the search service with its index and the roles, then fails at the container `documents`: the account's policies
 refuse to delete it. The documents, their account and its private endpoint, and the app's identity are kept.
 
-- **After a mistake:** put the item back, with the same `name`, and run. The same identity gets its roles again, and the app indexes the
-  documents into a new index.
+- **After a mistake:** put the item back, with the same `name`, and run. The same identity gets its roles again,
+  and the app indexes the documents into a new index.
 - **On purpose:** the platform team copies the documents if they are wanted, exempts that one storage account from
   the two keep policies, and the pipeline runs again. Or it deletes the account itself and then the pipeline runs.
 

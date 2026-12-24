@@ -223,7 +223,7 @@ There is one, `github`.
 - A changed `boundary.id`, `region` or `state_bucket` stops the plan: the state would be lost.
 - The roles and the condition change in place.
 
-A tenant holds at most 5,000 custom roles, so 2,500 boundaries.
+A tenant holds at most 5,000 custom roles, and each boundary makes three, so about 1,600 boundaries.
 
 ## A run that stopped half way
 

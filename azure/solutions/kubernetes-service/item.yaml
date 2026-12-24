@@ -16,7 +16,7 @@ notes:
   - "Any pod can act as the node's identity: AcrPull goes only on a registry whose images every pod may read. Its owner grants it to: az aks show -g <group> -n <cluster_name> --query identityProfile.kubeletidentity.objectId -o tsv. Volumes: managed disks, not Azure Files. The cluster has no backup."
   - "Azure adds and removes nodes as pods need them, and upgrades at weekends (UTC). Run two or more replicas with a disruption budget. If you set kubernetes_version, raise it before its support ends, about a year after release, one version at a time."
   - "The subscription needs a quota of at least 20 vCPUs in the region, 12 of them for D4s v5 machines. Two of those always run, for the cluster's own parts."
-  - "Removing the item, or changing name or subnet, fails. A refused removal has cut the workload's sign-in: running pods lose storage as tokens expire, and deployers lose access. Put the use back and run again. Real removal needs the platform team's policy exemptions."
+  - "Removal needs the platform team's policy exemptions, so ask first: unprepared, the run fails after cutting the workload's sign-in. Running pods lose storage as tokens expire, deployers lose access. Put the item back and run again. Changing name or subnet fails."
 uses: [azure/object-store@0.1.0, azure/workload-identity@0.1.0]
 outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
 settings:

@@ -152,7 +152,8 @@ hours. Deleting or moving it within 180 days of archiving is charged as 180.
 ## Changing it later
 
 **Never change `name`.** It would mean new, empty resources; once the workspace is made, the plan is
-refused (at `terraform_data.workspace`) and nothing changes.
+refused (at `terraform_data.workspace`) and nothing changes. A changed region of the boundary is refused
+in the same way.
 
 **A workspace that is made again loses its SQL databases, views, users, logins and credentials,
 never files.** The pipeline does that by itself only to a workspace whose creation failed, which has

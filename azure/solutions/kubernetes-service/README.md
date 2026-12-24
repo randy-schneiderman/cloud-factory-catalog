@@ -151,8 +151,9 @@ of its namespace.
 
 **What Azure does not stop.** The pipeline's identity manages the cluster through Azure's API: its role lets it
 change the sign-in settings, and so open a way in for code from the team's repository, until the next run puts
-them back. It can also give `Azure Kubernetes Service RBAC Writer` to anyone, people included, since
-[`boundary`](../boundary/README.md#known-limits) lets it grant that role.
+them back. It can also give `Azure Kubernetes Service RBAC Writer` to any app or managed identity, since
+[`boundary`](../boundary/README.md#known-limits) lets it grant that role. Its condition refuses a person or a
+group (not proven live).
 
 ## The workload's identity
 

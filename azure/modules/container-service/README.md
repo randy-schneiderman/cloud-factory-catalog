@@ -42,8 +42,7 @@ network.
   of the company is touched. The company cannot make the zone beforehand, since the domain is not known before
   the environment exists.
 - **The right it takes:** whoever runs this needs `Microsoft.Network/virtualNetworks/join/action` on the
-  network. In the boundary's own subscription the deploy identity's role holds it, as long as `boundary` does
-  not take it away. For a network in another subscription, the network team must have given it.
+  network. The network is in the boundary's own subscription, where the deploy identity's role holds it.
 - **A network with DNS servers of its own does not see the zone** unless they forward
   `azurecontainerapps.io` to Azure's resolver. The network team sets that up. The same goes for networks
   that are only connected to this one.

@@ -5,7 +5,7 @@ version: 0.1.0
 fits: A container API with a managed Postgres database. Anyone on the company network can call it, without signing in. May need a public_ip exception until it is tried live
 needs_network: true
 notes:
-  - "Taking this item out needs the platform team: ask first. The run deletes the app, then fails at the database server. Data and the app's identity are kept, so putting the item back should work (not tried live). To finish, the platform team copies the data and exempts the server; then run again."
+  - "Removal needs the platform team, so ask first. The run deletes the app, then fails at the database server. Data and the app's identity are kept, so putting the item back should work (not tried live). To finish, the platform team copies the data and exempts the server; then run again."
   - "Only this app can sign in, without a password: use an Entra token for the scope https://ossrdbms-aad.database.windows.net/.default as the password, a fresh one for each new connection. Check the server's certificate (sslmode=verify-full). Retry if the first sign-in is refused."
   - "The app gets DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID. Do not set these in variables, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or CONTAINER_APP_ names: the plan fails."
   - "The app is the database's administrator: it can drop everything, and serving and migrations have the same rights. The database starts empty, so the app makes its tables. At most 10 copies run at once: mind connection pools and migrations that race."

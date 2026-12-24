@@ -16,7 +16,7 @@ notes:
   - "Images are linux/amd64. A private one must be in an Azure registry (set registry). In another subscription: before loading documents, release a public image you trust (it gets the app's rights) without registry, then have the owner grant AcrPull to the output service_identity."
   - "The network team provides app_subnet (at least /27, delegated to Microsoft.App/environments, one for each use) and the company's DNS must lead to the private endpoints (private_dns_zones, or its own automation). Azure may need a public outgoing address, which public_ip may refuse."
   - "If a first deployment fails half-way, later runs stop at 'already exists': ask the platform team to delete the half-made resource. Reader cannot open the app's live logs, and logs are kept only once the platform team adds a diagnostic setting."
-  - "Never change name or region: the plan is refused. Removal needs the platform team, ask first: it deletes the app, models and search index, then Azure's policy keeps the documents container, so files and the app's identity stay. Putting it back should restore it (not proven live); then index again."
+  - "Never change name or region: the plan is refused. Removal needs the platform team, so ask first: it deletes the app, models and search index, then Azure's policy keeps the documents container, so files and the app's identity stay. Putting it back should restore it (not proven live); then reindex."
 uses: [azure/container-service@0.1.0, azure/names@0.1.0, azure/object-store@0.1.0, azure/private-endpoint@0.1.0, azure/workload-identity@0.1.0]
 outputs: [url, documents_storage, service_identity]
 settings:

@@ -14,7 +14,7 @@ notes:
   - "After the first 23:00 UTC run, ask the platform team to check for a restore point and route the vault's job alerts to someone: until then nobody is told of a failed backup. Then try a restore; deleting the restored VM needs an exemption."
   - "Only the platform team restores, with rights on the vault, a target group, the subnet and a staging account: arrange it early. Removing that account needs exemptions. A restored copy starts the same services, so jobs could run twice."
   - "Disks are encrypted at rest; the host's cache is not (no encryption at host). instance_identity has no role: ask the platform team to assign what it needs."
-  - "To remove: ask the platform team to exempt the VM from factory-keep-data and turn off vault immutability, then take the item out. Azure keeps the backups 14 days or longer, as your company set it. Until then runs fail at the vault but apply other changes."
+  - "Removal needs the platform team, so ask first: they exempt the VM from factory-keep-data and turn off vault immutability, then you take the item out. Azure keeps the backups 14 days or longer, as your company set it. Until then runs fail at the vault but apply other changes."
   - "Taken out unprepared, the run fails and deletes nothing once a restore point exists. Before that the VM stays but loses backup protection: put the item back the same day, which restores it in one run, and tell the platform team."
 settings:
   type: object
