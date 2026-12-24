@@ -104,6 +104,9 @@ These commands were not run, and no pull was tried live.
   ```
 
 - Try again if the first sign-in is refused: a new identity can take minutes to be known.
+- Log its own database errors, without private data: a failed query's statement is not in the server's log. The
+  first line of an error is, and can quote a bad value, so use bound parameters.
+  [More](../../modules/postgres/README.md#the-servers-log).
 - Make its own tables. The database is empty, and only the app can sign in to it. It is the server's
   [administrator](../../modules/postgres/README.md#the-app-is-the-administrator).
 
@@ -127,8 +130,8 @@ memory.
 ## Removing it
 
 **This needs the platform team. Ask it first.** Taking the item out of the app spec deletes the app and its
-`url`, then the run fails at the database server: the account's policy refuses to delete it. The data is safe.
-The platform team makes a last copy and lifts the policy for that one server, then the pipeline runs again.
+`url`, then the run fails at the database server: the account's policies refuse to delete it. The data is safe.
+The platform team makes a last copy and exempts that one server, then the pipeline runs again.
 [The whole order, and what to do after a mistake](../../modules/postgres/README.md#removing-it-on-purpose).
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from

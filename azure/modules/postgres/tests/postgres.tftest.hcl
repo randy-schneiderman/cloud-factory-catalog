@@ -34,6 +34,14 @@ run "private" {
   }
 }
 
+run "log" {
+  assert {
+    condition = ({ for key, setting in azurerm_postgresql_flexible_server_configuration.log : setting.name => setting.value } == { log_min_error_statement = "panic", log_error_verbosity = "terse" }
+    && alltrue([for setting in azurerm_postgresql_flexible_server_configuration.log : setting.server_id == azurerm_postgresql_flexible_server.this.id]))
+    error_message = "neither a failed statement nor its details may reach the server's log"
+  }
+}
+
 run "sign_in" {
   assert {
     condition     = azurerm_postgresql_flexible_server.this.authentication[0].password_auth_enabled == false && azurerm_postgresql_flexible_server.this.authentication[0].active_directory_auth_enabled == true && azurerm_postgresql_flexible_server.this.authentication[0].tenant_id == "00000000-0000-0000-0000-000000000000"

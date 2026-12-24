@@ -76,6 +76,19 @@ resource "azurerm_postgresql_flexible_server_configuration" "tls" {
   value     = "on"
 }
 
+# PostgreSQL logs the text of a failed statement, and its DETAIL lines can quote a row. Both could take
+# private data to whoever reads the log.
+resource "azurerm_postgresql_flexible_server_configuration" "log" {
+  for_each = {
+    log_min_error_statement = "panic"
+    log_error_verbosity     = "terse"
+  }
+
+  name      = each.key
+  server_id = azurerm_postgresql_flexible_server.this.id
+  value     = each.value
+}
+
 resource "azurerm_postgresql_flexible_server_active_directory_administrator" "app" {
   server_name         = azurerm_postgresql_flexible_server.this.name
   resource_group_name = var.resource_group
@@ -101,5 +114,6 @@ module "endpoint" {
   depends_on = [
     azurerm_postgresql_flexible_server_active_directory_administrator.app,
     azurerm_postgresql_flexible_server_configuration.tls,
+    azurerm_postgresql_flexible_server_configuration.log,
   ]
 }

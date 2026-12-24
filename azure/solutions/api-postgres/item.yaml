@@ -5,10 +5,10 @@ version: 0.1.0
 fits: A container API with a managed Postgres database. Anyone on the company network can call it, without signing in. May need a public_ip exception until it is tried live
 needs_network: true
 notes:
-  - "Taking this item out needs the platform team, so ask them first. The run deletes the app and its url, then fails at the database server, with the data safe. The platform team makes a last copy and lifts the policy for that server; then run the pipeline again."
+  - "Taking this item out needs the platform team, so ask them first. The run deletes the app and its url, then fails at the database server, with the data safe. The platform team makes a last copy and exempts that server from the policies; then run the pipeline again."
   - "The app signs in to the database without a password. For every new connection, get an Entra token with the scope https://ossrdbms-aad.database.windows.net/.default and use it as the password; it runs out after some hours at most."
-  - "The app receives DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID, by which Azure's client libraries find its identity."
-  - "Do not set in variables what the app receives, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or a name that starts with CONTAINER_APP_: the plan fails."
+  - "The app receives DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID (Azure's libraries use it). Do not set these in variables, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or CONTAINER_APP_ names: the plan fails."
+  - "A failed query's statement is not in the database's log. The driver returns the error to the app, which logs what it needs, without private data. The first line of an error is in the log and can quote a bad value, so use bound parameters."
   - "Only this app can sign in to the database. It starts empty, so the app makes its own tables. Try again if the first sign-in is refused: a new identity can take minutes to be known."
   - "Everyone on the company network can call the API over HTTPS, without signing in; nobody on the internet can. The app must check its callers itself."
   - "The app must listen on port and answer health_path within four minutes of starting. Later, three failed checks in a row restart it, so that path must not fail because the database is away. With no requests no copy runs, so the first one waits for a start."

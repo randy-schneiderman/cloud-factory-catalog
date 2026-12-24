@@ -1,8 +1,9 @@
-# One more administrator or firewall rule would open the database. A database as a resource would be
-# deleted, with its data, before the account's policy refuses to delete the server.
+# One more administrator or firewall rule would open the database. Terraform would try to
+# delete a database as a resource, with its data, before the server.
 resources:
   - azurerm_postgresql_flexible_server.this
   - azurerm_postgresql_flexible_server_configuration.tls
+  - azurerm_postgresql_flexible_server_configuration.log
   - azurerm_postgresql_flexible_server_active_directory_administrator.app
   - module.name
   - module.endpoint
@@ -19,4 +20,5 @@ depends_on:
   module.endpoint:
     - azurerm_postgresql_flexible_server_active_directory_administrator.app
     - azurerm_postgresql_flexible_server_configuration.tls
+    - azurerm_postgresql_flexible_server_configuration.log
   

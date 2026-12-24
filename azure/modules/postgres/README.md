@@ -20,6 +20,7 @@ the server).
 - **No public access.** The only way in is a [private endpoint](../private-endpoint/README.md). Until its
   address is in DNS, `host` leads nowhere.
 - **TLS only.** The server's setting `require_secure_transport` is kept on.
+- **The log leaves out private data as far as it can.** [More](#the-servers-log).
 - **Storage** starts at 32 GiB and grows by itself. It never shrinks. Terraform ignores its size: going back
   to 32 GiB would replace the server.
 - **Backups** allow going back to any moment of the last `backup_days`. They stay in the boundary's region,
@@ -29,6 +30,22 @@ the server).
   of Azure.
 - The server's administrator and its setting take no tags. Azure also makes a network
   interface for the endpoint, without tags.
+
+## The server's log
+
+By itself PostgreSQL logs the text of a statement that fails, and details that can quote a row. The module
+turns both off: `log_min_error_statement` is `panic` and `log_error_verbosity` is `terse`.
+
+- **A failed query's statement is not in the log.** The driver returns the whole error to the app, which has to
+  log what is needed to find the fault, without private data.
+- **The first line of an error is still logged, and can quote a bad value**, as in `invalid input syntax for type
+  integer: "..."`. Use bound parameters, so that values are not part of the statement.
+- The app is the administrator, and may be able to change these two for its own sessions. It should not.
+
+**Who can read it:** nobody through the database's address. By Microsoft's documentation, every role that can
+read the server in Azure may download its log files, `Reader` included. Azure keeps such files only when the
+server's setting for it is on, which the module does not do. A diagnostic setting for `PostgreSQLLogs` sends the
+log to where it says: then whoever can read that place reads it. The deploy identity may not make one.
 
 ## The app is the administrator
 
@@ -59,20 +76,20 @@ With the access token of its managed identity as the password:
 | | Stopped by |
 |---|---|
 | A change that would replace the server, such as another name | `prevent_destroy`: the plan fails, and nothing is touched |
-| Taking the item out of the app spec | the policy of [`account`](../../solutions/account/README.md) that refuses to delete a Postgres server. **The run fails, and the data is safe** |
+| Taking the item out of the app spec | [the policies of `account`](../../solutions/account/README.md#deleting-what-holds-data). **The run fails, and the data is safe** |
 
 Terraform's own protection sits in the code of this module, so it goes when the module's call goes. The
-policy then refuses the deletion with `RequestDisallowedByPolicy`.
+account's policies then refuse the deletion.
 
-**The policy looks at the server, not at a database in it.** That is why the module uses the database
-`postgres`, which Azure makes with every server, and none of its own: Terraform deletes a database of its own
-before it tries the server. An app that makes further databases does not add them to Terraform, so they are
-safe too.
+**The module has no database of its own.** It uses `postgres`, which Azure makes with every server. Terraform
+would try to delete a database of its own before the server, and then the data would hang on the policy for
+databases alone. The app's further databases are not in Terraform either.
 
 What the run deletes before it stops:
 
 - the app and all that belongs to it, `url` included
-- the database's private address, its administrator and the app's identity
+- the database's private address, its administrator and the app's identity. The server's settings go back to
+  Azure's defaults
 
 The server, its data and the resource group stay. **Nobody can reach the server or sign in to it then.** Every
 later run of the team's pipeline fails at the same place, until the item is back or the removal is finished.
@@ -90,10 +107,12 @@ One order, for everyone:
 2. **The platform team** makes a last copy, if the data is still needed. The server's own backups go with it.
    To get in, it makes itself an Entra administrator of the server, and a private endpoint in a group of its
    own. It takes the copy with `pg_dump`, tries it, and deletes that endpoint.
-3. **The platform team** makes a policy exemption for this one server, as
-   [`account`](../../solutions/account/README.md) describes. No other server is open to deletion then.
-4. **The team** runs the pipeline again. It deletes the server and the group.
-5. **The platform team** checks that the exemption is gone too.
+3. **The platform team** gives this one server its two exemptions, as
+   [`account`](../../solutions/account/README.md#deleting-what-holds-data) describes, and waits until they work.
+   Always before the next step.
+4. **The team** runs the pipeline again, with the item still out of the app spec. It deletes the server and the
+   group.
+5. **The platform team** deletes the exemptions, if they did not go with the server.
 
 If someone has deleted the server by hand, step 1 deletes the rest and does not fail. With the item still in
 the app spec, a run would make a new, empty server of the same name. So stop the pipeline first, and ask the
@@ -102,8 +121,8 @@ restore it, without a guarantee.
 
 Tried with the real provider against a stand-in for Azure that refuses to delete the server: the refused change
 of name, the run that stops and what it deletes, a second such run, putting the item back, the run after the
-refusal is lifted, and a server that was deleted by hand. The policy itself, the exemption and step 2 were not
-tried.
+refusal is lifted, and a server that was deleted by hand. The policies themselves, the exemptions and step 2
+were not tried.
 
 ## Not proven live
 
@@ -116,7 +135,9 @@ only:
   to the administrators' role
 - that Azure refuses a standby for `small`, and which regions have the sizes and zones
 - the token's lifetime, and which root certificate the server's chain ends in
-- that the account's policy refuses the deletion for the deploy identity, and an exemption lifts it
+- that the account's policies refuse the deletion, and exemptions lift it
+- that Azure accepts the two log settings. Its documentation lists both, with these values, as changeable
+  without a restart
 - that Azure lets a backup be restored after a deletion
 
 It calls [`names`](../names/README.md) and [`private-endpoint`](../private-endpoint/README.md) by relative
