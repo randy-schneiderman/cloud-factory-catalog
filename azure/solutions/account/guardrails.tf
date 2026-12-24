@@ -321,12 +321,19 @@ resource "azurerm_subscription_policy_assignment" "own" {
 # Azure has no deletion protection of its own for what holds a team's data, and a team that takes an item
 # out of its spec would delete it. No guardrail's exception lifts this: the README has the way out.
 locals {
+  # A cluster removes and replaces nodes, which may be plain machines, in a group that it manages. Most groups
+  # are managed by nothing, and notContains holds for them: Microsoft's policies for SQL rely on that too.
   keep_rule = jsonencode({
-    if = { field = "type", in = [
-      "Microsoft.DBforPostgreSQL/flexibleServers",
-      "Microsoft.Compute/virtualMachines",
-      "Microsoft.ContainerService/managedClusters",
-      "Microsoft.Storage/storageAccounts",
+    if = { anyOf = [
+      { field = "type", in = [
+        "Microsoft.DBforPostgreSQL/flexibleServers",
+        "Microsoft.ContainerService/managedClusters",
+        "Microsoft.Storage/storageAccounts",
+      ] },
+      { allOf = [
+        { field = "type", equals = "Microsoft.Compute/virtualMachines" },
+        { value = "[resourceGroup().managedBy]", notContains = "/providers/Microsoft.ContainerService/managedClusters/" },
+      ] },
     ] }
     then = {
       effect  = "denyAction"

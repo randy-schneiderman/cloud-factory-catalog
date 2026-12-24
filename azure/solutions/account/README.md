@@ -101,7 +101,7 @@ They are always on, and a guardrail's exception does not lift them:
 
 | Policy | Refuses to delete |
 |---|---|
-| `factory-keep-data` | PostgreSQL flexible servers, virtual machines, AKS clusters and storage accounts, and a resource group that holds one |
+| `factory-keep-data` | PostgreSQL flexible servers, virtual machines, AKS clusters and storage accounts, and a resource group that holds one. Not the machines that are an AKS cluster's nodes |
 | `factory-keep-inside` | databases of a PostgreSQL flexible server, and blob containers |
 
 The second is there because a database and a container are resources of their own. When an item is taken out,
@@ -121,6 +121,8 @@ is refused in the same way.
   long as the item keeps them
 - file shares, queues and tables of a storage account
 - everything of another type: separate disks, key vaults, search indexes, Synapse workspaces, backups
+- a virtual machine in a resource group whose `managedBy` names an AKS cluster. AKS sets that on the group of
+  its nodes, but whoever makes a group can set it too
 - everything, when the subscription is cancelled
 
 **To delete one on purpose**, the platform team lifts the policies for that one resource:
@@ -144,18 +146,33 @@ is refused in the same way.
 
 To delete only one database or container, exempt just that one, from `factory-keep-inside`.
 
-It needs `Microsoft.Authorization/policyExemptions/write` on the resource and
-`Microsoft.Authorization/policyAssignments/exempt/action` on the assignment. The team's deploy identity has
-neither. Never exempt the subscription or a resource group: that lifts it for everything in there.
+- **An item with several protected resources** needs the exemptions of each. A cluster and its storage account
+  take three: one for the cluster, two for the account.
+- **A policy of the company's own** that refuses deletions, from a management group above, needs its own
+  exemption.
+- **After a failed creation** a server or a machine may be left half made. Terraform then wants to replace it,
+  and that is refused: exempt it before the next try.
+- **After a trial restore** the restored server or machine can't be deleted without an exemption either.
+
+**Who may do this.** It needs `Microsoft.Authorization/policyExemptions/write` on the resource and
+`Microsoft.Authorization/policyAssignments/exempt/action` on the assignment. By default nobody has them: this
+module gives people read access only, and the team's deploy identity has neither. So an owner of the
+subscription or of a group above gives the platform team a role with both, on this subscription and for the
+time needed, for example `Resource Policy Contributor` through Privileged Identity Management. Check first
+that the role has both rights. It can also lift every guardrail, so it must go again afterwards.
+
+Never exempt the subscription or a resource group: that lifts it for everything in there.
 
 **Side effects:**
 
 - `boundary`'s storage account for state and the container in it are covered too, besides their own
   lock. Ending a boundary needs both exemptions for that account, and the lock removed.
 - A service that makes containers for itself can't delete them.
-- AKS nodes in a scale set are not affected. A node pool of the type `VirtualMachines`, node
-  auto-provisioning and a scale set with flexible orchestration use plain virtual machines, and removing
-  those is refused, so such a pool may not shrink.
+- An AKS cluster can still remove and replace its nodes, also the plain virtual machines of node
+  auto-provisioning and of a pool of the type `VirtualMachines`: the policy leaves out machines in a group
+  that a cluster manages.
+- A scale set of your own with flexible orchestration also uses plain virtual machines. Removing those is
+  refused, so it may not shrink.
 - An AKS cluster that made a storage account for its volumes: exempt that account too before the cluster is
   deleted, or its node resource group stays.
 - Databricks and other services that make and delete machines in a group of their own may not work.
@@ -370,5 +387,9 @@ Then the policies that keep data, on a storage account and a database server wit
 3. With both exemptions on the account and on the server, the pipeline deletes them with what is inside. That
    an exemption on the parent covers its databases and containers is not in the documentation either.
    Another account and its containers are still refused.
-4. An AKS cluster in use adds and removes nodes, and with an exemption for the cluster alone it is deleted
-   with its node resource group.
+4. A plain virtual machine is refused, in a group that nothing manages. The condition for clusters must not
+   let it through.
+5. **Before any use of `kubernetes-service`:** scale a cluster up, scale it down, and see the nodes go. Then
+   delete the cluster with an exemption for the cluster alone, and see its node resource group go too. If the
+   condition does not work on deletions, the way back is to drop virtual machines from the rule: machines of
+   teams are then not protected, but clusters work.

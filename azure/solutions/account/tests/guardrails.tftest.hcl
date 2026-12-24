@@ -203,8 +203,8 @@ run "deploy_identity" {
 run "keep_data" {
 
   assert {
-    condition     = jsonencode(jsondecode(azurerm_policy_definition.keep.policy_rule)) == jsonencode({ if = { field = "type", in = ["Microsoft.DBforPostgreSQL/flexibleServers", "Microsoft.Compute/virtualMachines", "Microsoft.ContainerService/managedClusters", "Microsoft.Storage/storageAccounts"] }, then = { effect = "denyAction", details = { actionNames = ["delete"], cascadeBehaviors = { resourceGroup = "deny" } } } })
-    error_message = "deleting what holds data must be refused, also through its resource group"
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.keep.policy_rule)) == jsonencode({ if = { anyOf = [{ field = "type", in = ["Microsoft.DBforPostgreSQL/flexibleServers", "Microsoft.ContainerService/managedClusters", "Microsoft.Storage/storageAccounts"] }, { allOf = [{ field = "type", equals = "Microsoft.Compute/virtualMachines" }, { value = "[resourceGroup().managedBy]", notContains = "/providers/Microsoft.ContainerService/managedClusters/" }] }] }, then = { effect = "denyAction", details = { actionNames = ["delete"], cascadeBehaviors = { resourceGroup = "deny" } } } })
+    error_message = "deleting what holds data must be refused, also through its resource group, and only the machines of a cluster are left out"
   }
 
   assert {
@@ -363,7 +363,7 @@ run "nothing_restricted" {
   }
 
   assert {
-    condition     = jsondecode(azurerm_policy_definition.keep.policy_rule).then.effect == "denyAction" && length(jsondecode(azurerm_policy_definition.keep.policy_rule).if.in) == 4 && azurerm_subscription_policy_assignment.keep.enforce
+    condition     = jsondecode(azurerm_policy_definition.keep.policy_rule).then.effect == "denyAction" && length(jsondecode(azurerm_policy_definition.keep.policy_rule).if.anyOf) == 2 && azurerm_subscription_policy_assignment.keep.enforce
     error_message = "no exception may lift the rule that keeps data"
   }
 
