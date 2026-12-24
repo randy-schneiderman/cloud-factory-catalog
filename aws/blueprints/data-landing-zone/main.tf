@@ -177,8 +177,34 @@ locals {
     Resource = ["${local.glue}:catalog", "${local.glue}:database/default"]
   }
 
+  # Athena needs the results bucket too. Readers list only their own folder of it: the names in the
+  # other folder are the IDs of the transforms' queries. S3 has no such condition for the list of
+  # unfinished uploads. Not proven live: that Athena asks for no other list.
+  results_bucket = {
+    transform = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
+        Resource = [module.results.arn]
+      },
+    ]
+    read = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetBucketLocation", "s3:ListBucketMultipartUploads"]
+        Resource = [module.results.arn]
+      },
+      {
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = [module.results.arn]
+        Condition = { StringLike = { "s3:prefix" = ["read/*"] } }
+      },
+    ]
+  }
+
   # What running a query needs, in one workgroup and its own folder of the results.
-  query = { for key, name in local.workgroups : key => [
+  query = { for key, name in local.workgroups : key => concat([
     {
       Effect   = "Allow"
       Action   = local.athena_actions
@@ -186,17 +212,13 @@ locals {
     },
     local.athena_catalog,
     local.glue_default,
-    {
-      Effect   = "Allow"
-      Action   = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"]
-      Resource = [module.results.arn]
-    },
+    ], local.results_bucket[key], [
     {
       Effect   = "Allow"
       Action   = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:ListMultipartUploadParts", "s3:PutObject"]
       Resource = ["${module.results.arn}/${key}/*"]
     },
-  ] }
+  ]) }
 
   statements = {
     # Adds files. It cannot list, read or delete them.
@@ -234,7 +256,16 @@ locals {
         Action   = concat(local.glue_read, local.glue_write)
         Resource = concat(["${local.glue}:catalog"], local.glue_resources.landing, local.glue_resources.curated)
       },
-    ], local.query.transform)
+      ], local.query.transform, [
+      # A plain CREATE TABLE AS SELECT stores the table's files here, where they are deleted after
+      # 30 days, and readers cannot read them. Refused, so that it fails at once. The second /* leaves
+      # a manifest directly under tables/ alone. Not proven live.
+      {
+        Effect   = "Deny"
+        Action   = ["s3:PutObject"]
+        Resource = ["${module.results.arn}/transform/tables/*/*"]
+      },
+    ])
 
     reader = concat([
       {

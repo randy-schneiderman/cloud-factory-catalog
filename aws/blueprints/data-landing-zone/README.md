@@ -39,7 +39,9 @@ Athena to query them, for the IAM roles you name.
 | `reader_identities` | nothing | reads | reads those of the curated database | `<warehouse>` |
 
 **Why two workgroups.** Whoever may use a workgroup can fetch the results of every query run in it.
-A transform's queries read landing data, so readers have no right to its workgroup or its results.
+A transform's queries read landing data, so readers have no right to its workgroup or its results,
+and list only their own folder of the results bucket. They can still list the names of uploads that
+are unfinished anywhere in it: S3 can't limit that to a folder.
 
 ## Why the roles get a policy
 
@@ -59,35 +61,44 @@ allow it too: `factory-permissions-boundary` allows everything but what protects
 
 **All three lists are empty by default, so nobody can load or query until someone is named.**
 
+- **In 0.1.0 only workload roles can be named and can query, no person.** People's sign-in roles
+  have a path and are refused, and the factory's read access is denied files and query results.
 - Each entry is `arn:aws:iam::<this boundary's account>:role/<name>`. Another item's
-  `service_identity` output has this form; an output can't be wired into a list, so write it out.
+  `service_identity`, `instance_identity` or `workload_identity` output has this form; an output
+  can't be wired into a list, so write it out.
 - Refused: users, groups, wildcards, other accounts, roles with a path (so the company's own roles
   under `company/`, and AWS's own, people's sign-in roles included) and names starting with
   `factory`.
 - A role must exist when it is named, and carry the permissions boundary
   `factory-permissions-boundary`, as every role the pipeline makes does. The boundary stops the
   pipeline from attaching a policy to any other role.
-- AWS allows ten attached policies on a role unless the quota is raised. One use takes up to three
+- AWS allows ten attached policies on a role by default. One use adds up to three
   for a role named in all lists.
 
 ## Before you use it
 
-- **Make tables with a location.** `CREATE EXTERNAL TABLE ... LOCATION 's3://<curated>/...'` or an
-  Iceberg table with `location`, then `INSERT INTO`. A `CREATE TABLE AS SELECT` of a plain table may
-  not name a location in these workgroups: its files go to the query results, and are **deleted after
-  30 days**.
+- **Make tables with a location in the curated bucket**, then `INSERT INTO`. Either
+  `CREATE EXTERNAL TABLE ... LOCATION 's3://<curated>/...'`, or an Iceberg table:
+  `CREATE TABLE ... (...) LOCATION 's3://<curated>/...' TBLPROPERTIES ('table_type'='ICEBERG')`.
+- **A plain `CREATE TABLE AS SELECT` fails**, in `<warehouse>.transform`. These workgroups refuse a
+  location of its own for it, so its files would go to the query results and be deleted after 30
+  days, unreadable to readers. The transform policy denies writing there. A role that is in
+  `reader_identities` too must not run it in `<warehouse>`: nothing stops it there, and the table's
+  files are lost after 30 days.
 - A query that reaches `query_limit_gb` is stopped, and Athena still charges for what it scanned.
 - Files in landing that moved to Glacier Instant Retrieval can still be queried at once, but reading
   them costs more, and one deleted or replaced within 90 days of the move is charged for the 90.
   Objects under 128 KB do not move.
-- A role that only ingests can put a file under a name that exists: the old version is kept for 30
-  days.
+- A role that only ingests can upload and nothing more: it can't list or read, so `aws s3 sync` and
+  checks for whether a file exists fail. Use plain uploads. One under a name that exists replaces
+  the file, and the old version is kept for 30 days.
 
 ## Who else can reach the data
 
 - **The people the factory gives read access can't read files or query results.** `account` denies
-  it to them. They see buckets, database and table definitions, and query IDs. Table definitions
-  include partition values and any column statistics, so put no personal data in a partition key.
+  it to them, and partition values and column statistics from Glue too. They see buckets, database
+  and table definitions, query IDs and the names of files. A partition's values are usually part of
+  its files' names, so put no personal data in a partition key or a file name.
 - The pipeline's deploy role is an administrator of the account and reaches all of it, as does
   whoever the platform team grants such rights. A role with rights on all of S3 or Glue does too.
 - With the company's Lake Formation defaults unchanged, as in a new account, IAM alone decides who
@@ -148,7 +159,10 @@ stand-in answers as we think AWS does. From AWS documentation or from memory onl
 - That CloudWatch Logs refuses to delete a protected log group, and the command above.
 - That these actions are enough for Athena, with its console, drivers and Iceberg tables, to load and
   query, and that Athena needs `glue:GetDatabase` on the database named `default`.
-- Where a `CREATE TABLE AS SELECT` puts its files in a workgroup that enforces its settings.
+- Where a `CREATE TABLE AS SELECT` puts its files in a workgroup that enforces its settings, so that
+  the denial stops it, and that it stops nothing else Athena writes.
+- The Iceberg statement above.
+- That Athena lists nothing in the results bucket outside the readers' own folder for a reader.
 - What Lake Formation's defaults allow, the quota of policies on a role, and that AWS does not delete
   a role with a policy attached.
 - A role or policy made just before may not be seen for a moment. Run the pipeline again.
