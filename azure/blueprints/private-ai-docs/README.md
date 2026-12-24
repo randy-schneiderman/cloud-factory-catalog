@@ -4,13 +4,8 @@ An app of yours that answers questions about your own documents. The app runs on
 Azure OpenAI, the search index on Azure AI Search, and the documents in a storage account. All of it is reached on
 the company network only.
 
-**It is not usable end to end yet: nothing may create the search index.** The app's role
-`Search Index Data Contributor` reads and writes the documents *in* an index, and Azure asks for a further right to
-create one (from a web search of Microsoft's documentation). The app is the only thing on the network that could,
-and this item gives it no such role. [What it would take](#the-search-index).
-
 **You bring the app.** Reading the files, cutting them up, embedding, indexing, searching and prompting are the work
-of your image. Nothing is indexed by itself.
+of your image, and so is making [the search index](#the-search-index). Nothing is indexed by itself.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -61,6 +56,7 @@ documents. Azure's libraries ask for them by themselves (from memory).
 |---|---|---|
 | the app | `Cognitive Services OpenAI User`: call the models | this Azure OpenAI account |
 | | `Search Index Data Contributor`: query, add, change and remove what is in an index | this search service |
+| | `factory-search-index-<boundary id>`: read, make, change and delete indexes | this search service |
 | | `Storage Blob Data Reader`: list and read documents | the container `documents` |
 | each of `ingest_identities` | `Storage Blob Data Contributor`: read, add, replace and delete documents | the container `documents` |
 | the deploy identity | everything with documents, by its role on the whole subscription | |
@@ -68,7 +64,7 @@ documents. Azure's libraries ask for them by themselves (from memory).
 
 - With `registry`, the app also has `AcrPull` on it.
 - **Whoever controls the team's pipeline reaches the documents and the index.** The deploy identity has the data
-  role on the subscription, may grant the search roles to any app, and may switch public access back on where no
+  role on the subscription, may grant these search roles to any app, and may switch public access back on where no
   policy stops it.
 - `ingest_identities` are services only: the deploy identity may give a person or a group no such role
   ([`boundary`](../../solutions/boundary/README.md)), and Azure is told that each is a service principal (not
@@ -82,16 +78,17 @@ documents. Azure's libraries ask for them by themselves (from memory).
 ## The search index
 
 The index is data of the search service, not a resource Terraform can make, and the service has no public access.
-So only something on the company network can create it, and the app is what runs there. `Search Index Data
-Contributor` does not let it. The built-in role that does, `Search Service Contributor`, also lets its holder
-change and delete the search service, switch its public access and keys back on. That is too much for an app.
+So the app makes it, from the company network:
 
-The smallest way is a role of the factory's own with `Microsoft.Search/searchServices/indexes/read` and `write`,
-made by `boundary`, listed among the roles the deploy identity may grant, and given to the app on this search
-service. Neither is in this version. Until then, the app cannot create its index.
+- **Create the index if it is missing**: on the first start, and after the item was removed and put back.
+- After a change of `embedding_model`, whose vectors may have another length, make a new index, embed every
+  document again, then delete the old one.
+- An index that holds text of removed files can also be deleted and made again.
 
-Once it can: the app makes the index if it is missing, so also after the item was removed and put back, and a
-new one after a change of `embedding_model`, whose vectors may have another length.
+`Search Index Data Contributor` only works with what is in an index. The second role comes from
+[`boundary`](../../solutions/boundary/README.md), which must have run with it before this item. It has the actions
+`Microsoft.Search/searchServices/indexes/read`, `write` and `delete`, and nothing on the service itself. The
+built-in `Search Service Contributor` could also switch public access and keys back on, so it is not used.
 
 ## Documents
 
@@ -181,7 +178,7 @@ the search service with its index and the roles, then fails at the container `do
 refuse to delete it. The documents, their account and its private endpoint, and the app's identity are kept.
 
 - **After a mistake:** put the item back and run. The same identity gets its roles again, and the app indexes the
-  documents anew.
+  documents into a new index.
 - **On purpose:** the platform team copies the documents if they are wanted, exempts that one storage account from
   the two keep policies, and the pipeline runs again. Or it deletes the account itself and then the pipeline runs.
 
@@ -195,6 +192,7 @@ change, deployed a new model before removing the old one, stopped a removal at t
 The stand-in accepts whatever it is sent. Known from documentation, a web search or memory only:
 
 - that the app's roles are enough to embed, to answer and to search
+- that the three actions of the index role are enough to make an index with Entra sign-in on the private address
 - which models and versions a region offers as `Standard`, quota, and the change of a search service's tier
 - that Azure takes these settings with key sign-in and public access off, and the three private endpoints
 - that Terraform needs no access to the documents' data address

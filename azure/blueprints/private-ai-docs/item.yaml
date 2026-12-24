@@ -2,16 +2,16 @@ schema: catalog-item/v1
 item: azure/private-ai-docs
 tier: blueprint
 version: 0.1.0
-fits: "An app of yours that answers questions about your own documents with Azure OpenAI and Azure AI Search, on the company network only. You bring the image. It cannot create its search index yet: ask the platform team before you choose this. May need a public_ip exception until it is tried live"
+fits: "An app of yours that answers questions about your own documents with Azure OpenAI and Azure AI Search, on the company network only. You bring the image. May need a public_ip exception until it is tried live"
 needs_network: true
 notes:
-  - "Not usable as it is: the app may read and write documents in a search index, but not create one, and nothing here makes the index. Ask the platform team before you use this item."
+  - "The app makes its search index itself: create it if it is missing (first start, or after the item was put back). It may delete indexes: drop the old one after a new EMBEDDING_MODEL, or one that holds text of removed files. A new role takes minutes to work, so try again."
   - "You bring the app: it reads files from the URL in DOCUMENTS_STORAGE, indexes them in SEARCH_ENDPOINT and calls AZURE_OPENAI_ENDPOINT with the deployments MODEL and EMBEDDING_MODEL, using Entra tokens (identity AZURE_CLIENT_ID), no keys. Do not set these names, nor IDENTITY_ or CONTAINER_APP_ ones."
   - "Nothing indexes by itself. A new, changed or removed file shows in answers only after your app has indexed it: remove the entries of removed files too. The app cannot change or delete files. Deleted files can be restored for 30 days. A new EMBEDDING_MODEL needs a new index: embed every file again."
   - "Only ingest_identities (object IDs of managed identities or service principals) load documents, from the company network. They read, add, replace and delete. No people, and Reader cannot open a file. Whoever controls the app's pipeline can reach every document."
   - "Anyone on the company network can call the app without signing in, so it must check its callers and who may see which file. Never log prompts, answers or document text. Azure may keep prompts and answers up to 30 days to watch for abuse, unless Microsoft exempts the company."
   - "model, model_version and embedding_model must be offered as a Standard deployment (processed in the region) in the boundary's region, and need quota there: else the run fails. Versions never upgrade by themselves, and models are retired: then change the setting. embedding_model uses its version 1."
-  - "A new model is deployed before the old one is removed, so both need quota for a moment; without it the run fails and the old one keeps serving. Tokens are billed and nothing here caps them: ask for a budget alert. On error 429 wait and retry. A new role takes minutes to work."
+  - "A new model is deployed before the old one is removed, so both need quota for a moment; without it the run fails and the old one keeps serving. Tokens are billed and nothing here caps them: ask for a budget alert. On error 429 wait and retry."
   - "The app must listen on port and answer health_path within four minutes of starting, without calling a model or the index. A green run doesn't show that the new version serves: check that its latestReadyRevisionName is its latestRevisionName. Release a new tag or digest each time."
   - "Images are linux/amd64. A private one must be in an Azure container registry (set registry). In another subscription, first release a public image without registry, then ask the registry's owner to grant AcrPull to the identity in the output service_identity."
   - "The network team provides app_subnet (at least /27, delegated to Microsoft.App/environments, one for each use) and the company's DNS must lead to the private endpoints (private_dns_zones, or its own automation). Azure may need a public outgoing address, which public_ip may refuse."

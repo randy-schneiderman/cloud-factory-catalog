@@ -267,10 +267,12 @@ resource "azurerm_storage_container" "documents" {
 }
 
 # All the app may do, each on this item's own resource. It reads documents and never changes them.
+# The index role is boundary's own: it makes and removes indexes, and leaves the service as it is.
 resource "azurerm_role_assignment" "app" {
   for_each = {
     openai    = { scope = azurerm_cognitive_account.this.id, role = "Cognitive Services OpenAI User" }
     search    = { scope = azurerm_search_service.this.id, role = "Search Index Data Contributor" }
+    index     = { scope = azurerm_search_service.this.id, role = "factory-search-index-${var.context.boundary.id}" }
     documents = { scope = azurerm_storage_container.documents.id, role = "Storage Blob Data Reader" }
   }
 

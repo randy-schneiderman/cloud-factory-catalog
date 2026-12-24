@@ -1,5 +1,21 @@
 - run: wiring
   expect:
+    azurerm_role_assignment.app["openai"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.CognitiveServices/accounts/mock
+      role_definition_name: Cognitive Services OpenAI User
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["search"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock
+      role_definition_name: Search Index Data Contributor
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["index"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock
+      role_definition_name: factory-search-index-acme-orders-dev
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["documents"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Storage/storageAccounts/mockaccount/blobServices/default/containers/mock
+      role_definition_name: Storage Blob Data Reader
+      principal_id: 88888888-8888-8888-8888-888888888888
     module.identity.azurerm_user_assigned_identity.this:
       name: acme-orders-dev-one
     module.identity.azurerm_role_assignment.this["registry"]:

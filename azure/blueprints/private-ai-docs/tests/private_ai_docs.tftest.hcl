@@ -83,9 +83,10 @@ run "defaults" {
     condition = { for k, a in azurerm_role_assignment.app : k => [a.scope, a.role_definition_name, a.principal_id, a.principal_type] } == {
       openai    = [azurerm_cognitive_account.this.id, "Cognitive Services OpenAI User", "88888888-8888-8888-8888-888888888888", "ServicePrincipal"]
       search    = [azurerm_search_service.this.id, "Search Index Data Contributor", "88888888-8888-8888-8888-888888888888", "ServicePrincipal"]
+      index     = [azurerm_search_service.this.id, "factory-search-index-acme-orders-dev", "88888888-8888-8888-8888-888888888888", "ServicePrincipal"]
       documents = [azurerm_storage_container.documents.id, "Storage Blob Data Reader", "88888888-8888-8888-8888-888888888888", "ServicePrincipal"]
     }
-    error_message = "the app has exactly three roles, each on this item's own resource"
+    error_message = "the app has exactly four roles, each on this item's own resource"
   }
 
   assert {
@@ -242,7 +243,7 @@ run "long_name" {
   variables {
     name = "a--very-long-name-22"
     context = {
-      boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "AbCdEf00-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
+      boundary = { cloud = "azure", id = "acme-orders-prod", cloud_id = "AbCdEf00-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
       naming   = { pattern = "Acme-Orders-And-Fulfilment-Platform--Wholesale-{resource}" }
       tags     = { app = "orders" }
       network = {
@@ -268,6 +269,11 @@ run "long_name" {
   assert {
     condition     = (length("${module.resource_name.value}-openai") <= 80 && length("${module.resource_name.value}-search") <= 80)
     error_message = "an endpoint's name must fit"
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.app["index"].role_definition_name == "factory-search-index-acme-orders-prod"
+    error_message = "the index role must be the one this boundary made"
   }
 }
 
