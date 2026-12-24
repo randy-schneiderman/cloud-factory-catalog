@@ -163,3 +163,10 @@ mock_resource "aws_instance" {
     private_ip = "10.0.0.10"
   }
 }
+
+mock_resource "aws_eks_cluster" {
+  defaults = {
+    arn      = "arn:aws:eks:us-east-1:222233334444:cluster/acme-orders-dev-cluster"
+    endpoint = "https://0A1B2C3D4E5F60718293A4B5C6D7E8F9.gr7.us-east-1.eks.amazonaws.com"
+  }
+}
