@@ -10,7 +10,7 @@ notes:
   - "Right after the first apply, once per use: restoring needs two grants to the backup vault's service agent. `gcloud backup-dr backup-vaults describe` shows its address as serviceAccount. The vault has the VM's name."
   - "Ask the platform team to grant that agent roles/backupdr.computeEngineOperator on the project, and the network team roles/compute.networkUser on the VM's subnet in the host project. After the first backup, try one restore."
   - "Restores are done by the platform team: from a disk snapshot or a vault backup, into a new disk or VM beside this one, then copy the data back. Do not swap this VM's disk."
-  - "cloud_init runs once, when the VM is first made. Changing, removing or adding it later does nothing; a new script needs a new use. Never put a secret in it: the team's readers can see it."
+  - "The system is Ubuntu 24.04 LTS. cloud_init runs once per VM, and may run again on a VM restored from a backup: make it safe on a disk that already holds data. Changing or adding it later does nothing; a new script needs a new use. No secrets: the team's readers can see it."
   - "The VM has no external address. It downloads packages only if the company's network has a way out, such as Cloud NAT or a mirror. No firewall rule is made here."
   - "Nobody in the team can sign in. The platform team grants OS Login on this VM, iam.serviceAccountUser on its service account and, for IAP, iap.tunnelResourceAccessor. The network team must allow SSH."
   - "Never change name. disk_gb can grow, never shrink. A change of size or subnet stops and starts the VM."

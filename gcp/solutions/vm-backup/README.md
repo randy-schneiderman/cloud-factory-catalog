@@ -73,7 +73,9 @@ This item makes no firewall rule.
 
 `cloud_init` is a script, starting with `#!`, or a cloud-config, starting with the line
 `#cloud-config`, of at most 12000 characters. It is the VM's `user-data`, which cloud-init on
-Google's Ubuntu images runs **once, when the VM is first made**. Changing or removing it later does
+Google's Ubuntu images runs **once per VM**. It may run again on a VM restored from a backup, which
+is a new VM with a disk that already holds your data: **write it so that it is safe to run there**,
+for example never formatting or overwriting what it finds. Changing or removing it later does
 nothing, and neither does adding it to a VM made without it. A new script needs a new use.
 
 - **No secrets in it.** Whoever can see the VM can read it, the team's readers included.
@@ -120,6 +122,20 @@ Copy what you need, unmount, then `detach-disk` and `disks delete` it. **Detach 
 restarted:** it is a copy of the system disk, with the same labels. A pipeline run detaches it too.
 
 ### From a backup
+
+**Before you restore:** if the VM was made with `cloud_init`, the script may run again on the
+restored VM and change the very data you want back. Unless you know it is safe, leave it out: the
+console's steps below are then not enough, so restore with `gcloud backup-dr backups restore compute`
+and add an empty cloud-config in place of the script:
+
+```sh
+--metadata='user-data=#cloud-config,enable-oslogin=TRUE,block-project-ssh-keys=TRUE'
+```
+
+The other two keys keep sign-in as this item sets it, in case the flag replaces all the metadata.
+
+In the trial restore, look in the restored VM's `/var/log/cloud-init-output.log` for whether the
+script ran again.
 
 In the console, open Backup and DR, then the vault's backups, choose the backup of this VM and
 restore it as a **new** VM, with another name, in the same project and region. Copy the data back,
@@ -211,4 +227,6 @@ from its documentation or from memory only:
   runs it again.
 - That a VM deleted by hand, which the next run makes again from the same disk, stays linked to the
   backup plan. Check it in the console.
+- Whether cloud-init runs the script again on a VM restored from a backup, and that the restore
+  command's `--metadata` keeps it from doing so.
 - The grants and restore steps, none of which has been run.
