@@ -11,7 +11,7 @@ notes:
   - "Only this app can sign in to the database. It starts empty, so the app makes its own tables. Try again if the first sign-in is refused: a new identity can take minutes to be known."
   - "Anyone on the company network can call the API over HTTPS, without signing in, and nobody from the internet can. The app must check its callers itself."
   - "The app must listen on port and answer health_path within four minutes of starting. Later, three failed checks in a row restart it, so that path must not fail because the database is away."
-  - "The image must be one that can be pulled without signing in: a private registry does not work in this version."
+  - "The image must be built for linux/amd64 and be one that can be pulled without signing in: a private registry does not work in this version. Give every release its own tag or digest: a new image under the same tag deploys nothing."
   - "With no requests no copy of the app runs, so the first request waits for a start. At most 10 copies run, and nothing on a copy's disk is kept."
   - "Each use needs its own app_subnet: at least /27, delegated to Microsoft.App/environments, used by nothing else. The network team makes it. Changing it later replaces the app and changes url."
   - "Azure may give the app a public address for outgoing traffic, which the public_ip guardrail may refuse. Then the platform team must allow an exception."

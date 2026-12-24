@@ -45,6 +45,8 @@ Built from [`container-service`](../../modules/container-service/README.md),
 
 ## What your app must do
 
+- Come as an image for `linux/amd64`, with a tag or digest of its own for every release. A new image under the
+  same tag deploys nothing.
 - Listen on `port`, and answer `health_path` within four minutes of starting. Do not let that path fail
   because the database is away, or the app is restarted for it.
 - **Check its callers itself.** Anyone on the company network can call it, without signing in.
