@@ -8,9 +8,6 @@ locals {
   && (var.subnet == null || split("/", subnet)[5] == var.subnet)][0]
   subnet = split("/", local.subnet_id)
 
-  # Of the roles nodes need, those the deploy identity may grant. The README says what is missing.
-  node_roles = ["roles/logging.logWriter", "roles/monitoring.metricWriter"]
-
   # One Kubernetes service account in one namespace. The pool is the project's, not the cluster's.
   workload = join("/", [
     "principal://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global",
@@ -59,10 +56,18 @@ module "cluster_name" {
 
 # What the nodes run as. Without it they would run as the project's default service account.
 module "nodes" {
-  source        = "../../modules/workload-identity"
-  context       = var.context
-  name          = "${var.name}-nodes"
-  project_roles = local.node_roles
+  source  = "../../modules/workload-identity"
+  context = var.context
+  name    = "${var.name}-nodes"
+}
+
+# The least a node needs, by Google's word: to write logs and metrics.
+resource "google_project_iam_member" "nodes" {
+  project = local.project
+  role    = "roles/container.defaultNodeServiceAccount"
+  member  = module.nodes.member
+
+  depends_on = [google_project_service.this]
 }
 
 module "backend" {
@@ -126,6 +131,10 @@ resource "google_container_cluster" "this" {
     }
   }
 
+  logging_config {
+    enable_components = ["SYSTEM_COMPONENTS", "WORKLOADS"]
+  }
+
   # On Autopilot this is where the nodes' service account is set.
   cluster_autoscaling {
     auto_provisioning_defaults {
@@ -134,10 +143,11 @@ resource "google_container_cluster" "this" {
     }
   }
 
-  # The nodes' rights come first, so that they work from the start. All three also put the cluster
+  # The nodes' role comes first, so that they work from the start. All of these also put the cluster
   # first in a removal: it stops there, with the nodes' account and the bucket still in place.
   depends_on = [
     google_project_service.this,
+    google_project_iam_member.nodes,
     module.nodes,
     module.backend,
     data.google_compute_subnetwork.this,
@@ -150,6 +160,18 @@ resource "google_storage_bucket_iam_member" "workload" {
   bucket = module.backend.bucket
   role   = "roles/storage.objectUser"
   member = local.workload
+
+  depends_on = [google_container_cluster.this]
+}
+
+# What is in the cluster, not the cluster itself. Google grants this on the project, so it counts for
+# every cluster there.
+resource "google_project_iam_member" "deployer" {
+  for_each = toset(var.deployers)
+
+  project = local.project
+  role    = "roles/container.developer"
+  member  = each.value
 
   depends_on = [google_container_cluster.this]
 }

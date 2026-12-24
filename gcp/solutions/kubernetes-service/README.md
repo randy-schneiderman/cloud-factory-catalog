@@ -13,6 +13,7 @@ objects.
 | `service_account` | Kubernetes service account of the workload | `app` |
 | `subnet` | gcp only: name of the subnet to use | the first in the boundary's region |
 | `api_clients` | gcp only: private address ranges that may reach the control plane, beside the cluster itself | `[]` |
+| `deployers` | gcp only: who may deploy into the cluster | `[]`: nobody but the deploy identity |
 
 | Output | Meaning |
 |---|---|
@@ -40,8 +41,8 @@ The network team, in the network's host project:
 ## Deploying into the cluster
 
 The control plane has a private address only. **GitHub's own runners can't reach it.** The factory's
-pipeline makes the cluster from anywhere, since that goes through Google's API. Putting your app in it
-needs two things:
+pipeline makes the cluster from anywhere, since that goes through Google's API. **Nobody can put an app
+in it until you name who may.** That takes two things:
 
 1. **A runner on the company network**, or connected to it, in the same region as the cluster. Its
    address range goes in `api_clients`:
@@ -54,15 +55,51 @@ needs two things:
    Only ranges within `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` are accepted. The network
    and its firewall must let the traffic through too. With an empty list only the cluster's own nodes
    and pods get to the control plane.
-2. **An identity with rights in the cluster.** Only the deploy identity has them, through
-   `roles/container.admin`, and only the factory's deploy workflow can sign in as it. A workflow of
-   your own can't. Ask the platform team how your deployments run.
+2. **An identity with rights in the cluster**, which goes in `deployers`:
+
+   ```yaml
+   deployers:
+     - serviceAccount:acme-orders-dev-runner@acme-orders-dev.iam.gserviceaccount.com
+   ```
+
+   Each is `serviceAccount:` and a service account's email, or one `principal://` of a workload
+   identity pool. People, groups, domains and `principalSet://` are refused: no person gets write
+   access. Another item's output, such as `instance_identity`, is the email alone, so `serviceAccount:`
+   goes before it.
+
+The obvious runner is a VM from `gcp/vm-backup` with your CI's runner program on it: its
+`instance_identity` goes in `deployers` and its `private_ip`, with `/32`, in `api_clients`. It needs a
+way out to GitHub, such as Cloud NAT, from the network team.
 
 On such a runner:
 
 ```sh
 gcloud container clusters get-credentials <cluster_name> --region <region> --project <project> --internal-ip
 ```
+
+### What a deployer can do
+
+Each gets `roles/container.developer`. Google grants that on the project, so:
+
+- **It counts for every cluster in the boundary**, also those that do not name it. Two uses that name
+  the same deployer share one grant: see [Changing it later](#changing-it-later).
+- It can change and read what is in the cluster, Kubernetes secrets included. It can't change or delete
+  the cluster.
+- **It can run pods as the workload**, so it reaches `backend_storage` too.
+- Whoever gets code onto the runner has all of this.
+
+### Who else can act in the cluster
+
+| Who | What |
+|---|---|
+| the project's viewers, whom the factory gives read access | see the cluster and its objects, but no secrets |
+| the deploy identity | everything, through `roles/container.admin`. Only the factory's deploy workflow can sign in as it |
+| the platform team | what its own rights on the project allow. This item gives it none |
+
+All of them need a way to the control plane's address too, except to see the cluster in Google's own
+API.
+
+### No way in from the internet
 
 GKE also gives every cluster a DNS name that answers on the internet, behind an IAM sign-in. It would
 let GitHub's runners in, and anyone else with stolen credentials. So it is closed to users here, and
@@ -83,8 +120,8 @@ account and use Google's client library, which finds the sign-in by itself.
 ## Images
 
 Nodes pull images as their own service account, `<name>-nodes` through the naming pattern, cut to 30
-characters. It may write logs and metrics, and has no access to any registry. The owner of the
-registry grants it `roles/artifactregistry.reader` on that one repository. Find its email with:
+characters. It has `roles/container.defaultNodeServiceAccount`, which writes logs and metrics, and no
+access to any registry. The owner of the registry grants it `roles/artifactregistry.reader` on that one repository. Find its email with:
 
 ```sh
 gcloud container clusters describe <cluster_name> --region <region> --project <project> \
@@ -124,6 +161,7 @@ A public website needs an exception for `public_ip`. The cluster itself stays pr
 - **Encryption:** Google encrypts everything stored, Kubernetes secrets included. There is no second
   layer with a key of the company's own.
 - **Client certificates** are not issued.
+- **Logs** of the system and of your apps go to the project's Cloud Logging.
 - **No backup** of what is in the cluster, its volumes included. Keep data in the bucket, which keeps
   old and deleted objects for a while, or in a database.
 
@@ -135,22 +173,26 @@ A public website needs an exception for `public_ip`. The cluster itself stays pr
   again, and the pipeline stops at its protection.
 - `namespace` and `service_account` move the right to the bucket. The old workload loses it seconds
   before the new one gets it.
-- `api_clients` changes in place and leaves the workloads running.
+- `api_clients` and `deployers` change in place and leave the workloads running.
+- **If two clusters name the same deployer** and you take it out of one, or remove that use, the other
+  loses it too. Run the pipeline once more, which gives it back.
 
 ## Removing it
 
 Google has no deletion protection for a cluster. `deletion_protection` stops Terraform only, and so
 the pipeline. No setting turns it off. So taking the item out of the app spec is not enough: **the
-workload loses its right to the bucket, and the pipeline stops at the cluster**, with the cluster, its
-nodes' account and the bucket still there. To undo it, put the item back and run the pipeline again.
+workload loses its right to the bucket, the deployers lose theirs, and the pipeline stops at the
+cluster**, with the cluster, its nodes' account and the bucket still there. The app keeps running, but
+can't reach its data. To undo it, put the item back and run the pipeline again.
 
 To remove it for good, a team asks the platform team:
 
-1. In the cluster, delete each `Service` of type `LoadBalancer`, `Ingress`, `Gateway` and
+1. One of the `deployers`, while it still has its rights, or else the platform team, deletes in the
+   cluster each `Service` of type `LoadBalancer`, `Ingress`, `Gateway` and
    `PersistentVolumeClaim`. Otherwise their load balancers and disks can stay, and cost money.
 2. The team takes the item out of the app spec and runs the pipeline. It **fails, as it should**:
    `Cannot destroy cluster because deletion_protection is set to true`.
-3. Someone with the right to do so deletes the cluster and, if its data may go, empties the bucket,
+3. The platform team deletes the cluster and, if its data may go, empties the bucket,
    old versions too:
 
    ```sh
@@ -173,11 +215,10 @@ creating the cluster, a second plan without changes, changing `namespace`, the r
 the item back halfway, and a failed first creation. The `gcloud` commands were not run, only the calls
 they should make. Known from documentation, secondary sources or memory only:
 
-- **What the nodes' account may do is less than Google asks for.** Google names
-  `roles/container.defaultNodeServiceAccount` as the least a node needs. The deploy identity can't
-  grant it, so nodes get `roles/logging.logWriter` and `roles/monitoring.metricWriter`. Missing are
-  probably `autoscaling.sites.writeMetrics`, `monitoring.timeSeries.list` and
-  `stackdriver.resourceMetadata.write`. Google may show a warning, and autoscaling may work less well.
+- That `roles/container.developer` is enough to deploy with `kubectl` and `helm`, and what it leaves
+  out. It probably can't make Kubernetes roles and role bindings, so a chart that brings its own may
+  fail.
+- What a project viewer sees in the cluster.
 - That the rights `gcp/account` gives in the host project are enough to make a cluster there, and that
   use of the subnet is enough for the deploy identity. Check this first in a live project.
 - That Google uses the nodes' account for every node of an Autopilot cluster, and that its settings

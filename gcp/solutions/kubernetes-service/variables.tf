@@ -85,3 +85,15 @@ variable "api_clients" {
     error_message = "Each of api_clients must be one of the private address ranges, within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16, such as 10.8.0.0/24. Refused: ${join(", ", [for range in var.api_clients : range if !can(regex("^(10([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){3}/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){2}/(1[2-9]|2[0-9]|3[0-2])|192[.]168([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){2}/(1[6-9]|2[0-9]|3[0-2]))$", range))])}."
   }
 }
+
+# Machines only: no person gets write access.
+variable "deployers" {
+  description = "Who may deploy into the cluster, as IAM members. Nobody by default."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for deployer in var.deployers : can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|principal://iam[.]googleapis[.]com/projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9.-]+/subject/[A-Za-z0-9._:/@+=-]+)$", deployer))])
+    error_message = "Each of deployers starts with serviceAccount: and holds a service account's email, or is one principal:// of a workload identity pool. It names no person, group or set. Refused: ${join(", ", [for deployer in var.deployers : deployer if !can(regex("^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|principal://iam[.]googleapis[.]com/projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9.-]+/subject/[A-Za-z0-9._:/@+=-]+)$", deployer))])}."
+  }
+}

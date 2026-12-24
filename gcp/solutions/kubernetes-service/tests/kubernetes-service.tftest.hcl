@@ -4,7 +4,7 @@ mock_provider "google" {
 
 variables {
   context = {
-    boundary = { cloud = "gcp", id = "acme-orders-dev", cloud_id = "acme-orders-dev", app = "orders", env = "dev", region = "us-east1" }
+    boundary = { cloud = "gcp", id = "acme-orders-dev", cloud_id = "acme-orders-dev-7f3a", app = "orders", env = "dev", region = "us-east1" }
     naming   = { pattern = "acme-orders-dev-{resource}" }
     tags     = { app = "orders" }
     network = {
@@ -30,7 +30,7 @@ run "cluster" {
   }
 
   assert {
-    condition     = google_container_cluster.this.project == "acme-orders-dev" && google_container_cluster.this.name == "acme-orders-dev-cluster" && google_container_cluster.this.location == "us-east1"
+    condition     = google_container_cluster.this.project == "acme-orders-dev-7f3a" && google_container_cluster.this.name == "acme-orders-dev-cluster" && google_container_cluster.this.location == "us-east1"
     error_message = "the cluster must be in the boundary's project and region, with a name from the pattern"
   }
 
@@ -50,6 +50,15 @@ run "cluster" {
   }
 }
 
+run "logs" {
+  command = plan
+
+  assert {
+    condition     = toset(google_container_cluster.this.logging_config[0].enable_components) == toset(["SYSTEM_COMPONENTS", "WORKLOADS"])
+    error_message = "the logs of the system and of the apps must be kept"
+  }
+}
+
 run "private" {
   command = plan
 
@@ -66,6 +75,16 @@ run "private" {
   assert {
     condition     = google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].allow_external_traffic == false
     error_message = "the control plane's DNS name must not let anyone in: it answers on the internet"
+  }
+
+  assert {
+    condition     = google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].enable_k8s_tokens_via_dns != true && google_container_cluster.this.control_plane_endpoints_config[0].dns_endpoint_config[0].enable_k8s_certs_via_dns != true
+    error_message = "the DNS name must take no Kubernetes token or certificate, which would go around the IAM sign-in"
+  }
+
+  assert {
+    condition     = length(google_container_cluster.this.private_cluster_config[0].master_global_access_config) == 0
+    error_message = "the control plane must answer in the cluster's own region only"
   }
 
   assert {
@@ -105,8 +124,71 @@ run "nodes" {
   }
 
   assert {
-    condition     = toset(local.node_roles) == toset(["roles/logging.logWriter", "roles/monitoring.metricWriter"])
-    error_message = "nodes may write logs and metrics, and nothing else"
+    condition     = toset(google_container_cluster.this.cluster_autoscaling[0].auto_provisioning_defaults[0].oauth_scopes) == toset(["https://www.googleapis.com/auth/cloud-platform"])
+    error_message = "the nodes' roles must be their only limit: narrower scopes would stop them from pulling images or writing metrics"
+  }
+
+  assert {
+    condition     = google_project_iam_member.nodes.project == "acme-orders-dev-7f3a" && google_project_iam_member.nodes.role == "roles/container.defaultNodeServiceAccount" && google_project_iam_member.nodes.member == "serviceAccount:workload@acme-orders-dev.iam.gserviceaccount.com" && length(google_project_iam_member.nodes.condition) == 0
+    error_message = "the nodes' account must have the one role that Google asks for"
+  }
+}
+
+run "deployers_none" {
+  command = plan
+
+  assert {
+    condition     = length(google_project_iam_member.deployer) == 0
+    error_message = "by default nobody may deploy into the cluster"
+  }
+}
+
+run "deployers" {
+  variables {
+    deployers = [
+      "serviceAccount:runner@acme-shop-dev.iam.gserviceaccount.com",
+      "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/runners/subject/7654321:dev",
+    ]
+  }
+
+  assert {
+    condition = toset([for grant in google_project_iam_member.deployer : "${grant.project} ${grant.role} ${grant.member} ${length(grant.condition)}"]) == toset([
+      "acme-orders-dev-7f3a roles/container.developer serviceAccount:runner@acme-shop-dev.iam.gserviceaccount.com 0",
+      "acme-orders-dev-7f3a roles/container.developer principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/runners/subject/7654321:dev 0",
+    ])
+    error_message = "each of deployers, and nobody else, may work on what is in the cluster, and not on the cluster itself"
+  }
+}
+
+run "people_deploy" {
+  command = plan
+
+  variables {
+    deployers = ["user:kim@acme.example"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "long_name" {
+  command = plan
+
+  variables {
+    context = {
+      boundary = { cloud = "gcp", id = "acme-orders-dev", cloud_id = "acme-orders-dev-7f3a", app = "orders", env = "dev", region = "us-east1" }
+      naming   = { pattern = "acme-customer-orders-develop-{resource}" }
+      tags     = {}
+      network = {
+        id      = "projects/acme-network/global/networks/shared-dev"
+        subnets = ["projects/acme-network/regions/us-east1/subnetworks/apps"]
+      }
+    }
+    name = "payments-platform"
+  }
+
+  assert {
+    condition     = length(google_container_cluster.this.name) == 40 && startswith(google_container_cluster.this.name, "acme-customer-orders-develop-")
+    error_message = "a long name must be cut to the 40 characters Google allows, and no shorter"
   }
 }
 
@@ -124,7 +206,7 @@ run "workload" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.workload.member == "principal://iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/acme-orders-dev.svc.id.goog/subject/ns/shop/sa/web"
+    condition     = google_storage_bucket_iam_member.workload.member == "principal://iam.googleapis.com/projects/987654321098/locations/global/workloadIdentityPools/acme-orders-dev-7f3a.svc.id.goog/subject/ns/shop/sa/web"
     error_message = "only the one Kubernetes service account in the one namespace may get the grant"
   }
 
@@ -139,7 +221,7 @@ run "workload" {
   }
 
   assert {
-    condition     = output.backend_storage == "acme-orders-dev-one-${substr(sha256("acme-orders-dev"), 0, 6)}" && output.cluster_name == "acme-orders-dev-one" && output.cluster_endpoint == "https://10.20.0.2"
+    condition     = output.backend_storage == "acme-orders-dev-one-${substr(sha256("acme-orders-dev-7f3a"), 0, 6)}" && output.cluster_name == "acme-orders-dev-one" && output.cluster_endpoint == "https://10.20.0.2"
     error_message = "the outputs must be the bucket's name, the cluster's name and its private address"
   }
 }
@@ -148,7 +230,7 @@ run "apis" {
   command = plan
 
   assert {
-    condition     = toset(keys(google_project_service.this)) == toset(["cloudresourcemanager.googleapis.com", "compute.googleapis.com", "container.googleapis.com"]) && alltrue([for api in google_project_service.this : api.disable_on_destroy == false && api.project == "acme-orders-dev"])
+    condition     = toset(keys(google_project_service.this)) == toset(["cloudresourcemanager.googleapis.com", "compute.googleapis.com", "container.googleapis.com"]) && alltrue([for api in google_project_service.this : api.disable_on_destroy == false && api.project == "acme-orders-dev-7f3a"])
     error_message = "it must enable the APIs it uses in its own project, and leave them on when it goes"
   }
 }
@@ -165,6 +247,7 @@ run "wiring" {
     pods_range      = "gke-pods"
     services_range  = "gke-services"
     api_clients     = ["10.8.0.0/24", "192.168.7.9/16"]
+    deployers       = ["serviceAccount:runner@acme-shop-dev.iam.gserviceaccount.com"]
   }
 
   override_data {
