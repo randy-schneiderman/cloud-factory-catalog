@@ -76,6 +76,10 @@ at the server: `Cannot delete protected DB Instance`. The data is safe. Then eit
 - go back: put the use back and run the pipeline. The app is made again, **with a new load balancer that
   has another name**: callers of that name, and the DNS record of a `hostname`, must change.
 
+**After a first start that failed half-way,** AWS may have made the server although the run failed. The next
+run then wants to replace it, and the deletion protection refuses that: the platform team does step 1, and
+the pipeline runs again. Not tried on AWS.
+
 If a snapshot of that name is left from an earlier server, the deletion fails, also after the app has gone:
 before step 1, copy the old one to another name and delete it.
 
