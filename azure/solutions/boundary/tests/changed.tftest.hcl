@@ -74,6 +74,48 @@ run "same_again" {
   }
 }
 
+# The setting is on the subscription, not in the locked group.
+run "new_destination" {
+  variables {
+    log_destination = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs2"
+  }
+
+  override_resource {
+    target = time_sleep.role_removed
+    values = { id = "made again" }
+  }
+
+  override_resource {
+    target = azurerm_role_assignment.deploy
+    values = { id = "made again" }
+  }
+
+  override_resource {
+    target = azurerm_management_lock.factory
+    values = { id = "made again" }
+  }
+
+  override_resource {
+    target = azurerm_role_assignment.grants
+    values = { id = "made again" }
+  }
+
+  override_resource {
+    target = azurerm_role_assignment.data["Storage Blob Data Contributor"]
+    values = { id = "made again" }
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id == var.log_destination
+    error_message = "a new destination must reach the setting that is there"
+  }
+
+  assert {
+    condition     = time_sleep.role_removed.id != "made again" && azurerm_role_assignment.deploy.id != "made again" && azurerm_management_lock.factory.id != "made again" && azurerm_role_assignment.grants.id != "made again" && azurerm_role_assignment.data["Storage Blob Data Contributor"].id != "made again"
+    error_message = "a new destination must not take the role or the lock away"
+  }
+}
+
 run "changed" {
   variables {
     deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0"

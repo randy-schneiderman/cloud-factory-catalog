@@ -1,5 +1,5 @@
 # A failed apply still writes the outputs it can work out. So these hold only when the subscription is
-# placed, every policy is assigned and the audit logs are sent, all with the values of now. A run that
+# placed and every policy is assigned, all with the values of now. A run that
 # fails before that leaves the outputs as they were: empty for a new subscription, or else the claims
 # of the run before.
 
@@ -9,7 +9,6 @@ locals {
     own_rule         = local.own_rule
     keep_rule        = local.keep_rule
     keep_inside_rule = local.keep_inside_rule
-    log_destination  = var.guardrails.audit_logs == "central" ? var.log_destination : null
   }))
 
   guarded = terraform_data.applied.output == local.claimed && alltrue([for id in concat(
@@ -17,7 +16,6 @@ locals {
     values(azurerm_subscription_policy_assignment.guardrail)[*].id,
     [azurerm_subscription_policy_assignment.own.id],
     [azurerm_subscription_policy_assignment.keep.id, azurerm_subscription_policy_assignment.keep_inside.id],
-    azurerm_monitor_diagnostic_setting.audit[*].id,
   ) : id != ""])
 }
 
@@ -34,7 +32,6 @@ resource "terraform_data" "applied" {
     azurerm_subscription_policy_assignment.keep,
     azurerm_policy_definition.keep_inside,
     azurerm_subscription_policy_assignment.keep_inside,
-    azurerm_monitor_diagnostic_setting.audit,
   ]
 }
 
@@ -56,7 +53,8 @@ output "enforced_by" {
     public_storage     = "pipeline" # a static website can be switched on where Azure Policy does not see it
     identity_keys      = var.guardrails.identity_keys == "denied" ? "cloud" : "pipeline"
     encryption_at_rest = var.guardrails.encryption_at_rest == "required" ? "cloud" : "pipeline"
-    audit_logs         = var.guardrails.audit_logs == "central" ? "cloud" : "pipeline"
-    required_tags      = "pipeline"
+    # `boundary` sends the logs, and hands nothing to the team before it does.
+    audit_logs    = var.guardrails.audit_logs == "central" ? "cloud" : "pipeline"
+    required_tags = "pipeline"
   } : null
 }

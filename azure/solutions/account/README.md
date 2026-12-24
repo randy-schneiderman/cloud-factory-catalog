@@ -1,7 +1,8 @@
 # azure/account
 
-One app environment's subscription: empty, in its management group, with the seven guardrails, read
-access for people and audit logs. The factory runs it for every boundary; teams are not offered it.
+One app environment's subscription: empty, in its management group, with the seven guardrails and
+read access for people. [`boundary`](../boundary/README.md), which runs next, sends its audit logs.
+The factory runs it for every boundary; teams are not offered it.
 
 | Input | Meaning |
 |---|---|
@@ -9,12 +10,12 @@ access for people and audit logs. The factory runs it for every boundary; teams 
 | `access` | which Entra groups may read the subscription, and as what |
 | `org` | only `billing_id` is used: the billing scope that pays. It must end in `/enrollmentAccounts/<id>` or `/billingProfiles/<id>/invoiceSections/<id>`, unless the subscription is supplied |
 | `guardrails` | plain values, exceptions already applied |
-| `log_destination` | resource ID of a storage account. Required when `audit_logs` is `central` |
+| `log_destination` | not used here: `boundary` sends the audit logs there |
 | `tags` | set on a new subscription. A supplied one keeps its own |
 | `network` | not used: the network is already inside the subscription |
 
 Outputs: `cloud_id` (the subscription ID), `admin_role` (always null) and `enforced_by`. If the
-placement, a guardrail's policy or the audit logs fail, `cloud_id` and `enforced_by` stay as the last
+placement or a guardrail's policy fails, `cloud_id` and `enforced_by` stay as the last
 complete run left them. For a new boundary they are empty, so it is not handed on. After a failed run
 the old claims may no longer hold, since some policies may already have changed: apply again before
 using them.
@@ -34,7 +35,7 @@ Each is Azure Policy, assigned to this one subscription, and always with the eff
 | `public_storage` = `denied` | "Storage account public access should be disallowed", and rules of our own for the accounts it skips and for [static websites](#public-storage) |
 | `identity_keys` = `denied` | "Storage accounts should prevent shared key access", and a rule of our own for SFTP and local users |
 | `encryption_at_rest` | none: Azure encrypts everything stored, and it can't be turned off. It does not mean the company holds the keys |
-| `audit_logs` = `central` | none: a diagnostic setting, [below](#audit-logs) |
+| `audit_logs` = `central` | none: a diagnostic setting that `boundary` makes, [below](#audit-logs) |
 | `required_tags` | "Require a tag on resource groups", once per tag |
 
 `enforced_by` is `cloud` for a value held this way, and `pipeline` for any value that restricts
@@ -274,30 +275,21 @@ Each grant is to a group. Other grants are left alone, and so are those inherite
 
 ## Audit logs
 
-With `central`, the diagnostic setting `factory-audit` sends all eight categories of the activity log
-to the storage account in `log_destination`. The activity log holds changes to resources and access. It
-does not hold reading of data, such as a blob or a secret: that needs a setting on each resource, and
-this module makes none.
+With `central`, [`boundary`](../boundary/README.md#audit-logs) makes the diagnostic setting that sends the
+subscription's activity log to `log_destination`. It is made there because a new subscription does not
+have the service `Microsoft.Insights` switched on, and `boundary`'s root switches it on.
 
-- Azure keeps its own copy for 90 days. Entries from before the setting are not sent.
-- When `log_destination` changes, the setting is updated in place.
-- The storage account's firewall, if it has one, must let trusted Microsoft services in.
+`enforced_by.audit_logs` is `cloud` for `central` all the same. `boundary` hands nothing to the team, and
+gives its pipeline no role to manage resources with, before the setting is there. Until `boundary` has
+run, nothing is sent. Azure keeps its own copy of the activity log for 90 days.
 
-The setting holds only while nobody can remove it. These can:
-
-- whoever has `Microsoft.Insights/diagnosticSettings/write` or `delete` here: `Owner`, `Contributor`
-  and `Monitoring Contributor`, also when inherited from a management group. `boundary` leaves both
-  out of the deploy identity's role
-- the factory's own identity
-- whoever may change the storage account in `log_destination`: they can delete the logs
-
-The same people, with the right to write policy assignments or exemptions (`Owner`, `Resource Policy
-Contributor`), can lift the guardrails.
+Whoever may write policy assignments or exemptions here (`Owner`, `Resource Policy Contributor`, also
+when inherited from a management group) can lift the guardrails.
 
 ## A supplied subscription
 
 With `boundary.existing_id` the module creates nothing: it places that subscription, and gives it the
-same guardrails, access and audit logs. It is never cancelled by Terraform.
+same guardrails and access. It is never cancelled by Terraform.
 
 - **It must be empty.** Resources already there are not stopped.
 - **Take away the role of the person who made it.** They are `Owner`, and an `Owner` can remove every
@@ -329,7 +321,7 @@ subscription is without them. The built-in policies stay.
 
 **Taking the whole module out of the root is not stopped**, because the setting goes with it. Then:
 
-- every guardrail, all read access and the audit setting are removed
+- every guardrail and all read access are removed
 - a subscription the module made is **cancelled**. Azure then stops everything in it and deletes it for
   good after about 90 days. Until then it can be turned on again
 - a supplied subscription is only moved out of its place, but is left without any guardrail
@@ -346,8 +338,8 @@ A changed `org.billing_id` has no effect on a subscription that exists.
 The factory's identity needs:
 
 - the right to create subscriptions in the billing scope
-- on the management groups, the rights to move subscriptions, define and assign policies, assign roles
-  and write diagnostic settings, and the same on a supplied subscription
+- on the management groups, the rights to move subscriptions, define and assign policies and assign
+  roles, and the same on a supplied subscription
 
 The new subscription's alias is `boundary.id`. If one of that name is already there, the apply stops
 and does not buy a second subscription.
@@ -367,7 +359,6 @@ them. From documentation, not from a real tenant:
 - that 60 seconds after the placement is long enough. If an assignment or grant fails because the
   subscription or the definition is not found, apply again
 - that Azure returns the policies as written. If it does not, every plan shows a change
-- that the activity log reaches a storage account that refuses shared keys
 - the rights listed above, the limit of 500 definitions and the delays
 
 Try the rules for the deploy identity first, in this order:

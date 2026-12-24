@@ -1,5 +1,11 @@
 # With central, the subscription's activity log also goes to the company's storage account. Azure
 # keeps its own copy for 90 days.
+#
+# It is made here and not by `account`: a new subscription has Microsoft.Insights not registered, and
+# this module's root is the one that registers it.
+#
+# The setting is on the subscription, not in the locked group, so a change of it lifts no lock. The
+# deploy role waits for it: the team can deploy nothing that is not logged.
 resource "azurerm_monitor_diagnostic_setting" "audit" {
   count = var.guardrails.audit_logs == "central" ? 1 : 0
 
@@ -14,6 +20,4 @@ resource "azurerm_monitor_diagnostic_setting" "audit" {
       category = enabled_log.value
     }
   }
-
-  depends_on = [time_sleep.placed]
 }

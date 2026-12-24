@@ -2,7 +2,6 @@
 # team can do.
 resources:
   - azurerm_role_assignment.access
-  - azurerm_monitor_diagnostic_setting.audit
   - azurerm_subscription_policy_assignment.guardrail
   - azurerm_policy_definition.own
   - azurerm_subscription_policy_assignment.own
@@ -25,7 +24,6 @@ depends_on:
   # Everything on the subscription waits until it is in its place.
   time_sleep.placed: [azurerm_management_group_subscription_association.this]
   azurerm_role_assignment.access: [time_sleep.placed]
-  azurerm_monitor_diagnostic_setting.audit: [time_sleep.placed]
   azurerm_subscription_policy_assignment.guardrail: [time_sleep.placed]
   azurerm_subscription_policy_assignment.own: [time_sleep.placed]
   azurerm_subscription_policy_assignment.keep: [time_sleep.placed]
@@ -40,7 +38,6 @@ depends_on:
     - azurerm_policy_definition.keep_inside
     - azurerm_subscription_policy_assignment.keep
     - azurerm_subscription_policy_assignment.keep_inside
-    - azurerm_monitor_diagnostic_setting.audit
 reads_only:
   azurerm_subscription_policy_assignment.own: {azurerm_policy_definition.own: [id]}
   azurerm_subscription_policy_assignment.keep: {azurerm_policy_definition.keep: [id]}
@@ -64,7 +61,3 @@ refusals:
     says: ["public_ip", "denied or allowed"]
   - set: {guardrails: {"allowed_regions": ["eastus"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app", "App"]}}
     says: ["names a tag twice"]
-  - set: {log_destination: null}
-    says: ["log_destination must be set"]
-  - set: {log_destination: "acme"}
-    says: ["must be a storage account"]

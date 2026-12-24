@@ -15,8 +15,8 @@ stand-ins for Azure. [What a live test must prove](#what-a-live-test-must-prove)
 | [`postgres`](modules/postgres/README.md) | module | PostgreSQL flexible server with a private address and Entra sign-in |
 | [`container-service`](modules/container-service/README.md) | module | a container app for the company network |
 | [`foundation`](solutions/foundation/README.md) | solution, factory only | the management groups and the company's own policies |
-| [`account`](solutions/account/README.md) | solution, factory only | one environment's subscription, its guardrails, read access and audit logs |
-| [`boundary`](solutions/boundary/README.md) | solution, factory only | the state storage, the deploy identity and its roles |
+| [`account`](solutions/account/README.md) | solution, factory only | one environment's subscription, its guardrails and read access |
+| [`boundary`](solutions/boundary/README.md) | solution, factory only | the state storage, the deploy identity, its roles and the audit logs |
 | [`api-postgres`](solutions/api-postgres/README.md) | solution | an API on Container Apps with its own database |
 | [`vm-backup`](solutions/vm-backup/README.md) | solution | a private Ubuntu VM with snapshots and backups |
 | [`kubernetes-service`](solutions/kubernetes-service/README.md) | solution | a private AKS cluster, a workload's identity and a storage account |
@@ -28,6 +28,9 @@ stand-ins for Azure. [What a live test must prove](#what-a-live-test-must-prove)
 - **Sign-in.** Entra ID. Shared storage keys, local cluster accounts and database passwords are off. The
   one exception is `vm-backup`, which signs in with an SSH key. The pipeline signs in from GitHub as
   `factory-deploy`, and workloads use identities of their own. People get read access only.
+- **Audit logs.** With `audit_logs` `central`, `boundary` sends the subscription's activity log to the
+  company's storage account, with a diagnostic setting. Until `boundary` has run, nothing is sent. Azure
+  keeps its own copy for 90 days.
 - **Callers.** The apps of `api-postgres` and `private-ai-docs` can be called by anyone on the company
   network without signing in.
 - **What people can read.** Readers see resources, metrics and the activity log, not files, rows or
@@ -54,8 +57,10 @@ Some steps are done by hand, by the platform team, signed in as the factory's ap
 
 A new subscription has few services switched on. The factory's `boundary` root switches on the ones that
 `boundary` and the items here use: its provider block lists them as `resource_providers_to_register`. That
-runs in a plan too, so the identity that plans needs `*/register/action`. **Not proven live.** If a run says
-that a subscription is not registered for a namespace, apply the `boundary` root, or:
+runs in a plan too, so the identity that plans needs `*/register/action`. **Not proven live.** `account`
+runs before it and needs none of these services. If a run of `boundary` or of an app says that a
+subscription is not registered for a namespace, apply the `boundary` root again, or register it by hand
+and then repeat the run:
 
 ```sh
 az provider register --subscription <cloud_id> --namespace <namespace> --wait
@@ -175,6 +180,9 @@ subscription or a definition is not found, apply again.
   until the module has a condition on who asks. Do not exempt the group by name. (`account`,
   `container-service`)
 - [ ] Which groups that Azure makes carry the required tags, and the name of Backup's. (`account`)
+- [ ] In a new subscription, the first `boundary` run registers `Microsoft.Insights` and makes
+  `factory-audit` in that same run. *If it fails because the service is not registered:* apply
+  `boundary` again. (`boundary`)
 - [ ] With the lock on, signing in through the federated credential, and reading, writing and leasing
   state with Entra ID, work. GitHub's subject has the expected format. (`boundary`)
 - [ ] The `not_actions` stop all that [the table](solutions/boundary/README.md#what-it-may-not-do) says.

@@ -6,7 +6,7 @@ locals {
   # The module's own files too, so that no setting can be left out of this by mistake.
   claimed = sha256(jsonencode({
     module = { for file in fileset(path.module, "*.tf") : file => filesha256("${path.module}/${file}") }
-    inputs = [var.boundary, var.deploy_subject, var.state_bucket]
+    inputs = [var.boundary, var.deploy_subject, var.state_bucket, var.guardrails.audit_logs == "central" ? var.log_destination : null]
   }))
 
   # The account and the identity are not listed: the container and the credential cannot be without them.
@@ -23,6 +23,7 @@ locals {
       azurerm_storage_container.state.id,
     ],
     values(azurerm_role_assignment.data)[*].id,
+    azurerm_monitor_diagnostic_setting.audit[*].id,
   )
 
   complete = terraform_data.applied.output == local.claimed && alltrue([for id in local.made : id != ""])
@@ -35,6 +36,7 @@ resource "terraform_data" "applied" {
   depends_on = [
     azurerm_federated_identity_credential.github,
     azurerm_management_lock.factory,
+    azurerm_monitor_diagnostic_setting.audit,
     azurerm_resource_group.factory,
     azurerm_role_assignment.data,
     azurerm_role_assignment.deploy,

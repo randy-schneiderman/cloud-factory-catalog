@@ -1,8 +1,8 @@
 # azure/boundary
 
 What goes inside one app environment's subscription: the storage account for the team's Terraform
-state, the deploy identity that the team's pipeline runs as, and its roles. The factory runs it for
-every boundary, after `account`; teams are not offered it.
+state, the deploy identity that the team's pipeline runs as, its roles, and the audit logs. The factory
+runs it for every boundary, after `account`; teams are not offered it.
 
 | Input | Meaning |
 |---|---|
@@ -11,7 +11,8 @@ every boundary, after `account`; teams are not offered it.
 | `state_bucket` | the exact name of the storage account for the state |
 | `tags` | set on the group, the storage account and the identity when they are made, and not changed later |
 | `network` | only checked: it must be in this subscription. The identity can join its subnets anyway |
-| `guardrails`, `log_destination` | not used here: `account` applies them |
+| `guardrails` | only `audit_logs` is used here; `account` applies the guardrails |
+| `log_destination` | resource ID of a storage account for [the audit logs](#audit-logs). Required when `audit_logs` is `central` |
 
 Outputs: `state` (`storage_account`; `bucket`, the container `tfstate`; `prefix`, `apps/`;
 `resource_group`) and `deploy_identity` (`deploy_as`, the client ID; `auth`, `oidc`; `tenant_id`).
@@ -31,21 +32,53 @@ a good one. **So the pipeline must not publish a handoff after a failed apply.**
 | Role of the deploy identity | `factory-deploy-<boundary.id>` |
 | Role for workloads that must join a subnet, such as a cluster | `factory-subnet-join-<boundary.id>` |
 | Role for workloads that make the indexes of their own search service | `factory-search-index-<boundary.id>` |
+| Diagnostic setting on the subscription, when `audit_logs` is `central` | `factory-audit` |
 
 The names `factory-<boundary.id>` and `factory-deploy` must stay: a rule in `account` relies on both.
 
-The deploy identity gets every right after the lock is on, and its own role a minute later. If a first run
-fails before that, it can do nothing.
+The deploy identity gets every right after the lock is on, and its own role a minute later, once
+[the audit logs](#audit-logs) are sent. If a first run fails before the lock is on, it can do nothing.
+Its other three roles do not wait for the setting, but a failed first run hands nothing to the team.
 
 ## Before the first run
 
-A new subscription has few services switched on. Without `Microsoft.Storage` and
-`Microsoft.ManagedIdentity` the first run fails. The factory's root for this module switches them on, and
+A new subscription has few services switched on. Without `Microsoft.Storage`,
+`Microsoft.ManagedIdentity` and, with `central`, `Microsoft.Insights` the first run fails. The factory's
+root for this module switches them on, and
 [more for the items teams use](../../README.md#services-that-a-new-subscription-lacks). This module does not:
 Terraform's resource for that fails where one is registered already.
 
 The factory's applying identity needs `Owner` on the subscription, or a role that can write role
-definitions, role assignments and locks.
+definitions, role assignments, locks and diagnostic settings. Which rights it needs on the storage account
+in `log_destination` is not proven.
+
+## Audit logs
+
+With `central`, the diagnostic setting `factory-audit` sends all eight categories of the activity log
+to the storage account in `log_destination`. The activity log holds changes to resources and access. It
+does not hold reading of data, such as a blob or a secret: that needs a setting on each resource, and
+this module makes none.
+
+- **Nothing is sent before this module has run.** Azure keeps its own copy for 90 days. Entries from
+  before the setting are not sent.
+- **The deploy role waits for the setting**, and so do both outputs: they are handed on only when it was
+  made with the destination of now.
+- When `log_destination` changes, the setting is updated in place. The lock stays on, since the setting is
+  on the subscription and not in the locked group.
+- If the setting fails in a run that also gives the role back ([a new `deploy_subject`](#changing-it)),
+  the role is not given, and the team cannot deploy until an apply succeeds.
+- The storage account's firewall, if it has one, must let trusted Microsoft services in.
+
+**What a removal does.** A change to `local` deletes the setting. So does taking the whole module out of the
+root, which is not stopped. From then on nothing is sent; what is in the storage account stays.
+
+The setting holds only while nobody can remove it. These can:
+
+- whoever has `Microsoft.Insights/diagnosticSettings/write` or `delete` here: `Owner`, `Contributor`
+  and `Monitoring Contributor`, also when inherited from a management group. The deploy identity's role
+  leaves both out
+- the factory's own identity
+- whoever may change the storage account in `log_destination`: they can delete the logs
 
 ## State
 
@@ -56,7 +89,7 @@ definitions, role assignments and locks.
   days.
 - The state is in one region, in three copies (LRS).
 - A plan that would destroy the group, the account or the container stops (`prevent_destroy`). Taking
-  the whole module out of the root is not stopped.
+  the whole module out of the root is not stopped, and takes [the audit setting](#audit-logs) with it.
 
 **The team's pipeline can write and delete all state**, and delete the container too. The lock does not
 stop that: it covers Azure's management calls, not calls to the storage itself. Through the same door the
@@ -265,6 +298,9 @@ From Microsoft's documentation, not from a real tenant:
 - the two fixes for [a run that stopped half way](#a-run-that-stopped-half-way)
 - that the lock on the group does not stop the role on the subscription from being removed
 - that subnets can still be joined under the network team's delete lock
+- that the activity log reaches a storage account that refuses shared keys
+- that `Microsoft.Insights`, switched on by the root in the same run, is ready when the setting is made.
+  If the run fails on it, apply again
 - that the exclusions stop everything in the table, and what Azure's own roles hold. Microsoft can change
   those at any time
 - GitHub's subject format

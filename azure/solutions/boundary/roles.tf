@@ -159,7 +159,7 @@ resource "azurerm_role_assignment" "deploy" {
   principal_id       = azurerm_user_assigned_identity.deploy.principal_id
   principal_type     = "ServicePrincipal"
 
-  depends_on = [time_sleep.role_removed]
+  depends_on = [time_sleep.role_removed, azurerm_monitor_diagnostic_setting.audit]
 
   lifecycle {
     # The trust too: the role goes before it changes, even if the wait is not in the state.

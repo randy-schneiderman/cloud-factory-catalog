@@ -2,6 +2,7 @@
 resources:
   - azurerm_federated_identity_credential.github
   - azurerm_management_lock.factory
+  - azurerm_monitor_diagnostic_setting.audit
   - azurerm_resource_group.factory
   - azurerm_role_assignment.data
   - azurerm_role_assignment.deploy
@@ -55,11 +56,13 @@ depends_on:
     - terraform_data.trusted
   time_sleep.role_removed: [azurerm_management_lock.factory, terraform_data.trusted]
   azurerm_role_assignment.data: [azurerm_management_lock.factory]
-  azurerm_role_assignment.deploy: [time_sleep.role_removed, terraform_data.trusted]
+  # The team gets its role only once the audit logs are sent.
+  azurerm_role_assignment.deploy: [time_sleep.role_removed, terraform_data.trusted, azurerm_monitor_diagnostic_setting.audit]
   azurerm_role_assignment.grants: [azurerm_management_lock.factory]
   terraform_data.applied:
     - azurerm_federated_identity_credential.github
     - azurerm_management_lock.factory
+    - azurerm_monitor_diagnostic_setting.audit
     - azurerm_role_assignment.data
     - azurerm_role_assignment.deploy
     - azurerm_role_assignment.grants
@@ -77,3 +80,7 @@ refusals:
     says: ["state_bucket", "3 to 24 lower-case letters and digits"]
   - set: {network: {id: "/subscriptions/99999999-0000-0000-0000-00000000000a/resourceGroups/n/providers/Microsoft.Network/virtualNetworks/v", subnets: []}}
     says: ["network.id", "own subscription"]
+  - set: {log_destination: null}
+    says: ["log_destination must be set"]
+  - set: {log_destination: "acme"}
+    says: ["must be a storage account"]

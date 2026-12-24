@@ -42,6 +42,25 @@ run "complete" {
     condition     = output.state != null && output.deploy_identity != null
     error_message = "with everything made the boundary is handed on"
   }
+
+  assert {
+    condition     = terraform_data.applied.input == sha256(jsonencode({ module = { for file in fileset(path.module, "*.tf") : file => filesha256("${path.module}/${file}") }, inputs = [var.boundary, var.deploy_subject, var.state_bucket, var.log_destination] }))
+    error_message = "the hash must cover the module, its inputs and the destination of the logs"
+  }
+}
+
+run "audit_missing" {
+  state_key = "audit_missing"
+
+  override_resource {
+    target = azurerm_monitor_diagnostic_setting.audit
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
+  }
 }
 
 run "group_missing" {

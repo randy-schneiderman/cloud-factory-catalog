@@ -253,3 +253,33 @@ run "subnet_of_another_network" {
 
   expect_failures = [var.network]
 }
+
+run "central_without_destination" {
+  command = plan
+
+  variables {
+    log_destination = null
+  }
+
+  expect_failures = [var.log_destination]
+}
+
+run "destination_is_a_container" {
+  command = plan
+
+  variables {
+    log_destination = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs/blobServices/default/containers/logs"
+  }
+
+  expect_failures = [var.log_destination]
+}
+
+run "destination_is_a_workspace" {
+  command = plan
+
+  variables {
+    log_destination = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.OperationalInsights/workspaces/acme"
+  }
+
+  expect_failures = [var.log_destination]
+}

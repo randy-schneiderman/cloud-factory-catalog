@@ -104,20 +104,11 @@ variable "guardrails" {
   }
 }
 
+# Not used here: `boundary` sends the logs there.
 variable "log_destination" {
-  description = "The storage account that audit logs go to when guardrails.audit_logs is central, as its full resource ID."
+  description = "The storage account that audit logs go to, or null when they stay in the subscription. Not used here: boundary sets this up on azure."
   type        = string
   default     = null
-
-  validation {
-    condition     = var.guardrails.audit_logs != "central" || var.log_destination != null
-    error_message = "log_destination must be set when guardrails.audit_logs is central."
-  }
-
-  validation {
-    condition     = var.log_destination == null || can(regex("^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Storage/storageAccounts/[a-z0-9]{3,24}$", var.log_destination))
-    error_message = "log_destination must be a storage account, as /subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Storage/storageAccounts/<name>."
-  }
 }
 
 variable "tags" {

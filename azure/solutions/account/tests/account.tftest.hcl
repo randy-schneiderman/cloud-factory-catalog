@@ -1,4 +1,4 @@
-# The subscription, the people who may read it, and its audit logs.
+# The subscription and the people who may read it.
 
 mock_provider "azurerm" {
   source = "../../mocks"
@@ -131,8 +131,8 @@ run "supplied" {
   }
 
   assert {
-    condition     = alltrue([for grant in azurerm_role_assignment.access : grant.scope == "/subscriptions/99999999-0000-0000-0000-00000000000a"]) && azurerm_monitor_diagnostic_setting.audit[0].target_resource_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"
-    error_message = "the supplied one gets the read access and the audit logs"
+    condition     = alltrue([for grant in azurerm_role_assignment.access : grant.scope == "/subscriptions/99999999-0000-0000-0000-00000000000a"])
+    error_message = "the supplied one gets the read access"
   }
 }
 
@@ -187,38 +187,11 @@ run "access" {
   }
 }
 
+# `boundary` sends the logs: here only the claim is made.
 run "audit" {
-
-  assert {
-    condition     = azurerm_monitor_diagnostic_setting.audit[0].name == "factory-audit" && azurerm_monitor_diagnostic_setting.audit[0].target_resource_id == "/subscriptions/33333333-3333-3333-3333-333333333333"
-    error_message = "the setting is factory-audit, on this subscription"
-  }
-
-  assert {
-    condition     = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id == var.log_destination
-    error_message = "the logs go to log_destination"
-  }
-
-  assert {
-    condition     = toset(azurerm_monitor_diagnostic_setting.audit[0].enabled_log[*].category) == toset(["Administrative", "Security", "ServiceHealth", "Alert", "Recommendation", "Policy", "Autoscale", "ResourceHealth"])
-    error_message = "every category of the activity log is sent"
-  }
-
   assert {
     condition     = output.enforced_by.audit_logs == "cloud"
     error_message = "central logs are held by Azure"
-  }
-}
-
-run "audit_moved" {
-
-  variables {
-    log_destination = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs2"
-  }
-
-  assert {
-    condition     = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id == "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/audit/providers/Microsoft.Storage/storageAccounts/acmeauditlogs2"
-    error_message = "a new destination must reach the setting that is there"
   }
 }
 
@@ -238,7 +211,7 @@ run "audit_local" {
   }
 
   assert {
-    condition     = length(azurerm_monitor_diagnostic_setting.audit) == 0 && output.enforced_by.audit_logs == "pipeline"
-    error_message = "with local nothing is set up, and nothing is claimed"
+    condition     = output.enforced_by.audit_logs == "pipeline"
+    error_message = "with local nothing is claimed"
   }
 }

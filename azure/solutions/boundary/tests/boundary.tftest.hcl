@@ -350,7 +350,46 @@ run "subscription_in_capitals" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.deploy.scope == "/subscriptions/99999999-0000-0000-0000-00000000000a"
+    condition     = azurerm_role_assignment.deploy.scope == "/subscriptions/99999999-0000-0000-0000-00000000000a" && azurerm_monitor_diagnostic_setting.audit[0].target_resource_id == "/subscriptions/99999999-0000-0000-0000-00000000000a"
     error_message = "Azure writes IDs in lower case, and another form would show as a change every time"
+  }
+}
+
+run "audit" {
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.audit[0].name == "factory-audit" && azurerm_monitor_diagnostic_setting.audit[0].target_resource_id == "/subscriptions/33333333-3333-3333-3333-333333333333"
+    error_message = "the setting is factory-audit, on this subscription"
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id == var.log_destination
+    error_message = "the logs go to log_destination"
+  }
+
+  assert {
+    condition     = toset(azurerm_monitor_diagnostic_setting.audit[0].enabled_log[*].category) == toset(["Administrative", "Security", "ServiceHealth", "Alert", "Recommendation", "Policy", "Autoscale", "ResourceHealth"])
+    error_message = "every category of the activity log is sent"
+  }
+}
+
+run "audit_local" {
+  state_key = "audit_local"
+
+  variables {
+    guardrails = {
+      allowed_regions    = ["eastus"]
+      public_ip          = "denied"
+      public_storage     = "denied"
+      identity_keys      = "denied"
+      encryption_at_rest = "required"
+      audit_logs         = "local"
+      required_tags      = ["app"]
+    }
+    log_destination = null
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_diagnostic_setting.audit) == 0 && output.state != null && output.deploy_identity != null
+    error_message = "with local nothing is set up, and the boundary is handed on"
   }
 }

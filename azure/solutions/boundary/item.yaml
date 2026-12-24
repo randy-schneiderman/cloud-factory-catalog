@@ -2,7 +2,7 @@ schema: catalog-item/v1
 item: azure/boundary
 tier: solution
 version: 0.1.0
-fits: What goes inside one app environment's subscription, its Terraform state storage and deploy identity, run by the factory
+fits: What goes inside one app environment's subscription, its Terraform state storage, deploy identity and audit logs, run by the factory
 needs_network: false
 uses: []
 outputs: [state, deploy_identity]
