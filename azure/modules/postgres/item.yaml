@@ -1,0 +1,27 @@
+schema: catalog-item/v1
+item: azure/postgres
+tier: module
+version: 0.1.0
+fits: A PostgreSQL database with no public access, which one managed identity signs in to without a password
+needs_network: true
+uses: []
+outputs: [host, database]
+settings:
+  type: object
+  additionalProperties: false
+  required: [name, size, backup_days, high_availability, admin, subnet_id, resource_group]
+  properties:
+    name: {type: string}
+    size: {type: string, enum: [small, medium, large]}
+    backup_days: {type: integer, minimum: 7, maximum: 35}
+    high_availability: {type: boolean}
+    admin:
+      type: object
+      additionalProperties: false
+      required: [name, principal_id]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 63}
+        principal_id: {type: string}
+    subnet_id: {type: string}
+    resource_group: {type: string}
+    private_dns_zones: {type: object, additionalProperties: {type: string}, default: {}}
