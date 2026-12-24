@@ -68,14 +68,24 @@ run "private_and_passwordless" {
   }
 
   # Everything that Azure can only change by making the workspace anew, so that the guard sees it.
+  # The group's name keeps the hyphens that the workspace's drops.
   assert {
-    condition = terraform_data.workspace.triggers_replace == {
+    condition = jsonencode(terraform_data.workspace.triggers_replace) == jsonencode({
       name                                 = azurerm_synapse_workspace.this.name
+      resource_group_name                  = azurerm_synapse_workspace.this.resource_group_name
       location                             = azurerm_synapse_workspace.this.location
       storage_data_lake_gen2_filesystem_id = azurerm_synapse_workspace.this.storage_data_lake_gen2_filesystem_id
       managed_resource_group_name          = azurerm_synapse_workspace.this.managed_resource_group_name
-    }
+      managed_virtual_network_enabled      = azurerm_synapse_workspace.this.managed_virtual_network_enabled
+      data_exfiltration_protection_enabled = azurerm_synapse_workspace.this.data_exfiltration_protection_enabled
+      compute_subnet_id                    = azurerm_synapse_workspace.this.compute_subnet_id
+    })
     error_message = "a change that would replace the workspace replaces the guard, which refuses"
+  }
+
+  assert {
+    condition     = azurerm_synapse_workspace.this.resource_group_name == azurerm_resource_group.this.name
+    error_message = "the workspace is in the item's group"
   }
 
   assert {

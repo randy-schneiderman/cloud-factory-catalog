@@ -22,6 +22,8 @@ prevent_destroy: [terraform_data.workspace]
 # differs would replace the workspace.
 ignore_changes: {azurerm_synapse_workspace.this: [sql_administrator_login]}
 depends_on:
+  # The guard needs the group's name from the start, so the workspace says that it waits for it.
+  azurerm_synapse_workspace.this: [azurerm_resource_group.this]
   # Made once the workspace is, so that a first run that fails leaves the name free to change.
   terraform_data.workspace: [azurerm_synapse_workspace.this]
   # Azure refuses the grant for a person or a group, so they are never made administrator.

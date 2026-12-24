@@ -8,11 +8,16 @@ locals {
 
   # What Azure can only change by making the workspace anew. The guard below watches the same.
   workspace = {
-    name     = local.workspace_name
-    location = var.context.boundary.region
+    name = local.workspace_name
+    # The group's name keeps the hyphens that the other names drop, so it can change on its own.
+    resource_group_name = module.group_name.value
+    location            = var.context.boundary.region
     # From the name, so that planning calls nothing on the storage's data address.
     storage_data_lake_gen2_filesystem_id = "https://${module.store.name}.dfs.core.windows.net/workspace"
     managed_resource_group_name          = "${local.workspace_name}-managed"
+    managed_virtual_network_enabled      = true
+    data_exfiltration_protection_enabled = true
+    compute_subnet_id                    = null
   }
 
   # Writers must be service principals, which Azure checks when told so: no person gets write access.
@@ -107,17 +112,18 @@ module "dfs_endpoint" {
 # Serverless SQL only: no dedicated pool is ever made. Only Entra ID signs in, and no password is set.
 resource "azurerm_synapse_workspace" "this" {
   name                = local.workspace.name
-  resource_group_name = azurerm_resource_group.this.name
+  resource_group_name = local.workspace.resource_group_name
   location            = local.workspace.location
   tags                = var.context.tags
 
   storage_data_lake_gen2_filesystem_id = local.workspace.storage_data_lake_gen2_filesystem_id
   managed_resource_group_name          = local.workspace.managed_resource_group_name
 
+  compute_subnet_id                    = local.workspace.compute_subnet_id
+  managed_virtual_network_enabled      = local.workspace.managed_virtual_network_enabled
+  data_exfiltration_protection_enabled = local.workspace.data_exfiltration_protection_enabled
   azuread_authentication_only          = true
   public_network_access_enabled        = false
-  managed_virtual_network_enabled      = true
-  data_exfiltration_protection_enabled = true
 
   identity {
     type = "SystemAssigned"
@@ -135,8 +141,8 @@ resource "azurerm_synapse_workspace" "this" {
     }
   }
 
-  # The workspace's container is in it.
-  depends_on = [module.store]
+  # It is in the group, and its container is in the store.
+  depends_on = [azurerm_resource_group.this, module.store]
 }
 
 # Refuses a change that would replace the workspace, with the SQL objects the team made in it. It is
