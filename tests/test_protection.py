@@ -353,6 +353,10 @@ def _listed(tokens: list[str]) -> set[str]:
     return entries | {entry} - {""}
 
 
+def _named_in_depends_on(block: Block) -> set[str]:
+    return _listed([token.text for token in block.attributes.get("depends_on", [])])
+
+
 def _entry(name: str) -> str:
     """An entry of a lifecycle list, however it is spaced and quoted."""
     return "".join(name.split()).replace('"', "")
@@ -503,7 +507,13 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
     for address, targets in rules.get("depends_on", {}).items():
         if known("depends_on", address, blocks):
             for target in targets:
-                if known("depends_on", target, blocks) and \
+                if target.startswith("var."):
+                    if target[4:] not in module.variables:
+                        problem("depends_on", f"the module has no variable {target}")
+                    elif target not in _named_in_depends_on(blocks[address]):
+                        problem("depends_on", f"{address} must have {target} in its own "
+                                "depends_on")
+                elif known("depends_on", target, blocks) and \
                         not _depends_on(module, address, target):
                     problem("depends_on", f"{address} does not depend on {target}")
 

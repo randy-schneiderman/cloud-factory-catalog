@@ -157,7 +157,9 @@ refusals:
 ```
 
 An address is a resource, as `type.name`, without `[0]` or `["key"]`. `depends_on` and `reads_only`
-also take `data.type.name` and `module.name`.
+also take `data.type.name` and `module.name`. `depends_on` takes `var.name` as well,
+for a line that keeps what a caller hands over until this resource is deleted: it must be in the
+resource's own `depends_on`.
 
 A refusal is planned in Terraform with the simulated provider. `set` replaces whole variables, over
 these:
