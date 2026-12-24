@@ -46,8 +46,8 @@ run "complete" {
   }
 
   assert {
-    condition     = terraform_data.applied.input == sha256(jsonencode({ policies = local.policies, own_rule = azurerm_policy_definition.own.policy_rule, log_destination = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id }))
-    error_message = "the hash must cover every policy, our own rules and the destination of the logs"
+    condition     = terraform_data.applied.input == sha256(jsonencode({ policies = local.policies, own_rule = azurerm_policy_definition.own.policy_rule, keep_rule = azurerm_policy_definition.keep.policy_rule, log_destination = azurerm_monitor_diagnostic_setting.audit[0].storage_account_id }))
+    error_message = "the hash must cover every policy, our own rules, the rule that keeps data and the destination of the logs"
   }
 }
 
@@ -84,6 +84,20 @@ run "own_rules_missing" {
 
   override_resource {
     target = azurerm_subscription_policy_assignment.own
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.cloud_id == null && output.enforced_by == null
+    error_message = "the subscription must not be handed on"
+  }
+}
+
+run "keep_missing" {
+  state_key = "keep_missing"
+
+  override_resource {
+    target = azurerm_subscription_policy_assignment.keep
     values = { id = "" }
   }
 

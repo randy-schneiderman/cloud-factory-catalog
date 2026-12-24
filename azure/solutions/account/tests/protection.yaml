@@ -6,11 +6,14 @@ resources:
   - azurerm_subscription_policy_assignment.guardrail
   - azurerm_policy_definition.own
   - azurerm_subscription_policy_assignment.own
+  - azurerm_policy_definition.keep
+  - azurerm_subscription_policy_assignment.keep
   - azurerm_subscription.this
   - azurerm_management_group_subscription_association.this
   - time_sleep.placed
   - terraform_data.applied
   - module.definition_name
+  - module.keep_name
 # Neither the subscription nor its place in the hierarchy is destroyed by a plan.
 prevent_destroy:
   - azurerm_subscription.this
@@ -22,15 +25,19 @@ depends_on:
   azurerm_monitor_diagnostic_setting.audit: [time_sleep.placed]
   azurerm_subscription_policy_assignment.guardrail: [time_sleep.placed]
   azurerm_subscription_policy_assignment.own: [time_sleep.placed]
+  azurerm_subscription_policy_assignment.keep: [time_sleep.placed]
   # cloud_id and enforced_by move on only after all of these.
   terraform_data.applied:
     - azurerm_management_group_subscription_association.this
     - azurerm_subscription_policy_assignment.guardrail
     - azurerm_policy_definition.own
     - azurerm_subscription_policy_assignment.own
+    - azurerm_policy_definition.keep
+    - azurerm_subscription_policy_assignment.keep
     - azurerm_monitor_diagnostic_setting.audit
 reads_only:
   azurerm_subscription_policy_assignment.own: {azurerm_policy_definition.own: [id]}
+  azurerm_subscription_policy_assignment.keep: {azurerm_policy_definition.keep: [id]}
 refusals:
   - set: {boundary: {"id": "Acme", "app": "orders", "env": "dev", "region": "eastus", "place": "workloads/nonprod", "place_id": "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"}}
     says: ["boundary.id", "subscription's name"]

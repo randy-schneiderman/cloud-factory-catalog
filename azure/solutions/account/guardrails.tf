@@ -317,3 +317,49 @@ resource "azurerm_subscription_policy_assignment" "own" {
 
   depends_on = [time_sleep.placed]
 }
+
+# Azure has no deletion protection of its own for what holds a team's data, and a team that takes an item
+# out of its spec would delete it. No guardrail's exception lifts this: the README has the way out.
+locals {
+  keep_rule = jsonencode({
+    if = { field = "type", in = [
+      "Microsoft.DBforPostgreSQL/flexibleServers",
+      "Microsoft.Compute/virtualMachines",
+      "Microsoft.ContainerService/managedClusters",
+      "Microsoft.Storage/storageAccounts",
+    ] }
+    then = {
+      effect  = "denyAction"
+      details = { actionNames = ["delete"], cascadeBehaviors = { resourceGroup = "deny" } }
+    }
+  })
+}
+
+module "keep_name" {
+  source = "../../modules/names"
+
+  pattern    = "factory-keep-{resource}"
+  name       = var.boundary.id
+  max_length = 64
+}
+
+# A definition of its own, since one has a single effect. The built-in policy has the mode All, and Azure
+# lets a whole resource group be deleted past that.
+resource "azurerm_policy_definition" "keep" {
+  name                = module.keep_name.value
+  management_group_id = var.boundary.place_id
+  display_name        = "Cloud factory, keep the data of ${var.boundary.id}"
+  policy_type         = "Custom"
+  mode                = "Indexed"
+  policy_rule         = local.keep_rule
+}
+
+resource "azurerm_subscription_policy_assignment" "keep" {
+  name                 = "factory-keep-data"
+  display_name         = "Cloud factory: refuse deleting databases, machines, clusters and storage accounts"
+  subscription_id      = local.subscription
+  policy_definition_id = azurerm_policy_definition.keep.id
+  enforce              = true
+
+  depends_on = [time_sleep.placed]
+}

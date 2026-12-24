@@ -200,6 +200,29 @@ run "deploy_identity" {
   }
 }
 
+run "keep_data" {
+
+  assert {
+    condition     = jsonencode(jsondecode(azurerm_policy_definition.keep.policy_rule)) == jsonencode({ if = { field = "type", in = ["Microsoft.DBforPostgreSQL/flexibleServers", "Microsoft.Compute/virtualMachines", "Microsoft.ContainerService/managedClusters", "Microsoft.Storage/storageAccounts"] }, then = { effect = "denyAction", details = { actionNames = ["delete"], cascadeBehaviors = { resourceGroup = "deny" } } } })
+    error_message = "deleting what holds data must be refused, also through its resource group"
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.keep.mode == "Indexed" && azurerm_policy_definition.keep.policy_type == "Custom"
+    error_message = "only with the mode Indexed does it hold when a resource group is deleted"
+  }
+
+  assert {
+    condition     = azurerm_policy_definition.keep.name == "factory-keep-acme-orders-dev" && azurerm_policy_definition.keep.management_group_id == "/providers/Microsoft.Management/managementGroups/acme-workloads-nonprod"
+    error_message = "the definition belongs to this boundary and sits in its place, above the subscription"
+  }
+
+  assert {
+    condition     = azurerm_subscription_policy_assignment.keep.name == "factory-keep-data" && azurerm_subscription_policy_assignment.keep.policy_definition_id == azurerm_policy_definition.keep.id && azurerm_subscription_policy_assignment.keep.subscription_id == "/subscriptions/33333333-3333-3333-3333-333333333333" && azurerm_subscription_policy_assignment.keep.enforce && length(coalesce(azurerm_subscription_policy_assignment.keep.not_scopes, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.keep.resource_selectors, [])) == 0 && length(coalesce(azurerm_subscription_policy_assignment.keep.overrides, [])) == 0
+    error_message = "the definition is assigned to this whole subscription"
+  }
+}
+
 # On the state of the run before, so this fails if a change is ignored.
 run "regions_changed" {
 
@@ -312,6 +335,11 @@ run "nothing_restricted" {
   }
 
   assert {
+    condition     = jsondecode(azurerm_policy_definition.keep.policy_rule).then.effect == "denyAction" && length(jsondecode(azurerm_policy_definition.keep.policy_rule).if.in) == 4 && azurerm_subscription_policy_assignment.keep.enforce
+    error_message = "no exception may lift the rule that keeps data"
+  }
+
+  assert {
     condition     = toset(keys(azurerm_subscription_policy_assignment.guardrail)) == toset(["regions", "resource-group-regions", "cosmos-regions"]) && length(jsondecode(azurerm_policy_definition.own.policy_rule).if.anyOf) == 3 && strcontains(azurerm_policy_definition.own.policy_rule, "factory-deploy") && strcontains(azurerm_policy_definition.own.policy_rule, "identity.type") && strcontains(azurerm_policy_definition.own.policy_rule, "Microsoft.ServiceFabric")
     error_message = "only the regions and attaching the deploy identity are always restricted"
   }
@@ -339,7 +367,7 @@ run "long_id" {
   }
 
   assert {
-    condition     = length(azurerm_policy_definition.own.name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
+    condition     = length(azurerm_policy_definition.own.name) == 64 && length(azurerm_policy_definition.keep.name) == 64 && azurerm_subscription.this[0].subscription_name == "acme-a-rather-long-application-name-for-orders-in-development-eu"
     error_message = "the longest boundary ID the factory allows must work"
   }
 }

@@ -91,7 +91,67 @@ the identity itself is not. The names must stay the same in both modules.
 
 The provider can't make a definition in a subscription other than the one it is signed in to, so it
 sits in the boundary's management group. It does nothing there: only this subscription has an
-assignment. Azure holds at most 500 definitions in one management group.
+assignment. Azure holds at most 500 definitions in one management group, and the
+module makes two.
+
+### Deleting what holds data
+
+Azure has no deletion protection of its own for these, so a policy (`factory-keep-data`) refuses to delete
+them, whoever asks. It is always on, and a guardrail's exception does not lift it:
+
+- PostgreSQL flexible servers
+- virtual machines
+- AKS clusters
+- storage accounts
+
+A resource group that holds one of them can't be deleted either.
+
+**What an attempt looks like.** A team takes an item out of its spec. The plan shows the deletion as usual,
+and the apply stops at the resource with a 403 that names the policy assignment. Terraform has by then
+already deleted what depends on it, such as private endpoints and roles, and the virtual machine may be
+switched off. Put the item back in the spec and apply to repair that. A change that makes Terraform replace
+one of these resources is refused in the same way.
+
+**What is still lost:**
+
+- **a database in the server and a container in the storage account.** They are resources of their own,
+  and Terraform deletes them *before* it is refused the server or the account. So taking an item out still
+  empties it. The server's backups and the account's soft delete are the way to get the data back, for as
+  long as the item keeps them
+- tables, blobs and files, and what is on the disk of a machine that somebody signs in to
+- everything of another type: separate disks, key vaults, search indexes, Synapse workspaces, backups
+- everything, when the subscription is cancelled
+
+**To delete one on purpose**, the platform team lifts the policy for that one resource:
+
+1. Give it an exemption that ends by itself:
+
+   ```sh
+   az policy exemption create --name delete-orders-db --exemption-category Waiver \
+     --policy-assignment /subscriptions/<id>/providers/Microsoft.Authorization/policyAssignments/factory-keep-data \
+     --scope <resource ID of the server> --expires-on 2030-01-31T18:00:00Z
+   ```
+
+   Or in Terraform `azurerm_resource_policy_exemption`, with `resource_id`, `policy_assignment_id`,
+   `exemption_category = "Waiver"` and `expires_on`. It can take up to half an hour to work.
+2. Run the team's pipeline, with the item out of the spec.
+3. Delete the exemption, if it did not go with the resource: `az policy exemption delete`, with the same
+   name and scope.
+
+It needs `Microsoft.Authorization/policyExemptions/write` on the resource and
+`Microsoft.Authorization/policyAssignments/exempt/action` on the assignment. The team's deploy identity has
+neither. Never exempt the subscription or a resource group: that lifts it for everything in there.
+
+**Side effects:**
+
+- `boundary`'s storage account for state is covered too, besides its own lock. Ending a boundary needs an
+  exemption for it.
+- AKS nodes in a scale set are not affected. A node pool of the type `VirtualMachines`, node
+  auto-provisioning and a scale set with flexible orchestration use plain virtual machines, and removing
+  those is refused, so such a pool may not shrink.
+- An AKS cluster that made a storage account for its volumes: exempt that account too before the cluster is
+  deleted, or its node resource group stays.
+- Databricks and other services that make and delete machines in a group of their own may not work.
 
 ### What `public_ip` = `denied` rules out
 
@@ -232,13 +292,15 @@ These plans stop (`prevent_destroy`), before anything changes:
 | another `place_id` | the subscription would for some time be outside both places, without the company's policies |
 
 To move a subscription to another place, the platform owner moves it in Azure, takes
-`azurerm_management_group_subscription_association.this` and `azurerm_policy_definition.own` out of the
-Terraform state, imports the new placement, and applies. The definition and its assignment
-`factory-own-rules` are then made anew, and the old definition can be deleted. Azure may refuse the
-move while that assignment uses a definition in the old place. Not proven live.
+`azurerm_management_group_subscription_association.this`, `azurerm_policy_definition.own` and
+`azurerm_policy_definition.keep` out of the Terraform state, imports the new placement, and applies. The
+definitions and their assignments `factory-own-rules` and `factory-keep-data` are then made anew, and the
+old definitions can be deleted. Azure may refuse the move while an assignment uses a definition in the
+old place. Not proven live.
 
-**A changed `boundary.id` on a supplied subscription is not stopped.** Our own rules are then made anew
-under the new name, and for a moment the subscription is without them. The built-in policies stay.
+**A changed `boundary.id` on a supplied subscription is not stopped.** Our own rules and
+`factory-keep-data` are then made anew under the new name, and for a moment the subscription is without
+them. The built-in policies stay.
 
 **Taking the whole module out of the root is not stopped**, because the setting goes with it. Then:
 
@@ -292,3 +354,11 @@ Try the rules for the deploy identity first, in this order:
    the same field in the same way, but the documentation does not say whether case counts.
 3. An App Service app with a user-assigned identity is refused, and one with only its system-assigned
    identity deploys.
+
+Then the policy that keeps data, on a storage account without data:
+
+1. Deleting it is refused, from the portal and from the pipeline, and so is deleting its resource group.
+2. A container in it can still be deleted, and so can the group once the account is exempted and gone.
+3. With the exemption, deleting the account works, and a second account is still refused.
+4. An AKS cluster in use adds and removes nodes, and with an exemption for the cluster alone it is deleted
+   with its node resource group.
