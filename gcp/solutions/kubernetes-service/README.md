@@ -69,7 +69,8 @@ in it until you name who may.** That takes two things:
 
 The obvious runner is a VM from `gcp/vm-backup` with your CI's runner program on it: its
 `instance_identity` goes in `deployers` and its `private_ip`, with `/32`, in `api_clients`. It needs a
-way out to GitHub, such as Cloud NAT, from the network team.
+way out to GitHub, such as Cloud NAT, from the network team. The platform team registers the runner with
+your CI: nobody in the team can sign in to that VM, and its `cloud_init` must not hold the token.
 
 On such a runner:
 
