@@ -45,3 +45,8 @@ refusals:
     says: ["subnet must be one of", "apps, containers"]
   - set: {ingest_identities: ["app@acme.com"]}
     says: ["ingest_identities takes object IDs"]
+  # The mocks' ID of the identity that runs this.
+  - set: {ingest_identities: ["66666666-6666-6666-6666-666666666666"]}
+    says: ["must not name the identity that runs this", "deploy identity"]
+  - set: {transform_identities: ["66666666-6666-6666-6666-666666666666"]}
+    says: ["must not name the identity that runs this", "deploy identity"]

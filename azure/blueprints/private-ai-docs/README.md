@@ -71,7 +71,7 @@ documents. Azure's libraries ask for them by themselves (from memory).
   ([`boundary`](../../solutions/boundary/README.md)), and Azure is told that each is a service principal (not
   proven live). The account has no public access, so **they load documents from the company
   network**. An identity must exist before it is named: another item's `service_identity` is such an ID, written out
-  after that item's run.
+  after that item's run. The deploy identity can't be named: the plan refuses it.
 - To let the app take uploads itself, name its own `service_identity`. It can then change and delete every file.
 - **Check your callers.** Anyone on the company network can call the app without signing in, and the app can read
   every document.

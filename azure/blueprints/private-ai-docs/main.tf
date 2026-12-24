@@ -36,6 +36,8 @@ locals {
   documents_url = "${module.documents.blob_endpoint}${azurerm_storage_container.documents.name}"
 }
 
+data "azurerm_client_config" "current" {}
+
 module "group_name" {
   source = "../../modules/names"
 
@@ -309,6 +311,15 @@ resource "azurerm_role_assignment" "ingest" {
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = each.value
   principal_type       = "ServicePrincipal"
+
+  lifecycle {
+    # The run signs in as the deploy identity, whose code comes from the team's repository. It cannot grant
+    # itself a role, so without this a run would fail halfway.
+    precondition {
+      condition     = lower(each.value) != lower(data.azurerm_client_config.current.object_id)
+      error_message = "ingest_identities must not name the identity that runs this, which is the deploy identity: it has every right on the documents already. Name the identity of what loads them."
+    }
+  }
 }
 
 # A new grant of AcrPull takes minutes to work, and an app that fails to pull its image is not made.

@@ -73,3 +73,6 @@ refusals:
         network: {id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev, subnets: ["/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps", "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers"]}
         guardrails: {}
     says: ["name must not start with factory"]
+  # The mocks' ID of the identity that runs this.
+  - set: {ingest_identities: ["66666666-6666-6666-6666-666666666666"]}
+    says: ["must not name the identity that runs this", "deploy identity"]

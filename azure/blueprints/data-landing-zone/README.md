@@ -80,7 +80,8 @@ app registration, the ID of its service principal, not the client ID). Another i
   it gives read access only. A grant to an identity made moments before can fail: run again.
 - An identity may be named in several lists, and twice in one. Two uses can name the same identity:
   each grants on its own containers, so removing it from one takes nothing away in the other.
-- The deploy identity cannot be named: it may not grant itself roles.
+- The deploy identity cannot be named: it may not grant itself roles. In `ingest_identities`,
+  `transform_identities` and `reader_identities` the plan refuses it.
 
 **Who signs in to Synapse, and with what.** `sql_admin`, with an Entra token for
 `https://database.windows.net/`. There is no password. Without `sql_admin`, Azure should leave the

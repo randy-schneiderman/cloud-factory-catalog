@@ -244,6 +244,15 @@ resource "azurerm_role_assignment" "identities" {
   role_definition_name = each.value.role
   principal_id         = each.value.principal
   principal_type       = each.value.type
+
+  lifecycle {
+    # The run signs in as the deploy identity, whose code comes from the team's repository. It cannot grant
+    # itself a role, so without this a run would fail halfway.
+    precondition {
+      condition     = lower(each.value.principal) != lower(data.azurerm_client_config.current.object_id)
+      error_message = "ingest_identities, transform_identities and reader_identities must not name the identity that runs this, which is the deploy identity. Name the identity of your app."
+    }
+  }
 }
 
 # What the workspace reads for SQL logins that are let use its identity: it reads the data, and writes
