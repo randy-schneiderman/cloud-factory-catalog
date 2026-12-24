@@ -31,6 +31,18 @@ ignore_changes:
   azurerm_resource_group.factory: [tags]
   azurerm_storage_account.state: [tags]
   azurerm_user_assigned_identity.deploy: [tags]
+# The role goes and the wait runs for every change under the lock, also when the lock is missing.
+replace_triggered_by:
+  azurerm_management_lock.factory:
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - terraform_data.trusted
+  time_sleep.role_removed:
+    - azurerm_management_lock.factory
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - terraform_data.trusted
+  azurerm_role_assignment.deploy: [terraform_data.trusted, time_sleep.role_removed]
 depends_on:
   # The lock comes after everything in the group, and every right after the lock.
   azurerm_management_lock.factory:
