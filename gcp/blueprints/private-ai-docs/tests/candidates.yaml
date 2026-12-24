@@ -1,0 +1,38 @@
+callers:
+  - ["serviceAccount:web@acme-shop-dev.iam.gserviceaccount.com"]
+  - ["serviceAccount:123456789012-compute@developer.gserviceaccount.com"]
+  - ["group:orders@acme.example", "user:kim.o'neil+x@mail.acme.example"]
+  - ["allUsers"]
+  - ["allAuthenticatedUsers"]
+  - ["domain:acme.example"]
+  - ["orders@acme.example"]
+  - ["group:"]
+  - ["user:allUsers"]
+  - ["group:orders@acme"]
+  - ["serviceAccount:web@acme.example"]
+  - ["user:a@acme.example,allUsers"]
+  - ["principalSet://iam.googleapis.com/x"]
+  - ["projectEditor:acme-shop-dev"]
+  - ["deleted:user:a@acme.example?uid=1"]
+  - ["serviceAccount:acme.svc.id.goog[a/b]"]
+  - ["Group:orders@acme.example"]
+  - ["group:orders@acme.example", "allUsers"]
+ingest_identities:
+  - ["serviceAccount:sync@acme-shop-dev.iam.gserviceaccount.com"]
+  - ["serviceAccount:123456789012-compute@developer.gserviceaccount.com"]
+  - ["group:orders@acme.example"]
+  - ["user:kim@acme.example"]
+  - ["allUsers"]
+  - ["allAuthenticatedUsers"]
+  - ["domain:acme.example"]
+  - ["sync@acme-shop-dev.iam.gserviceaccount.com"]
+  - ["serviceAccount:sync@acme.example"]
+  - ["serviceAccount:sync@acme-shop-dev.iam.gserviceaccount.com", "allUsers"]
+model: &models
+  - "example-model-1.5-pro-002"
+  - "example-model@20260101"
+  - "publishers/google/models/example-model"
+  - "Example-Model"
+  - "example_model"
+  - "example model"
+embedding_model: *models

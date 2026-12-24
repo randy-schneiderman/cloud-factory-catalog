@@ -1,0 +1,56 @@
+- run: settings_arrive
+  expect:
+    module.identity.google_service_account.this:
+      account_id: acme-orders-dev-one
+    module.documents.google_storage_bucket.this:
+      name: acme-orders-dev-one-documents-6c353f
+      location: us-east1
+      public_access_prevention: enforced
+      # Unfinished uploads and old versions. No document expires or is archived.
+      lifecycle_rule:
+        - action: [{type: AbortIncompleteMultipartUpload}]
+        - action: [{type: Delete}]
+          condition: [{days_since_noncurrent_time: 30}]
+    module.service.google_cloud_run_v2_service.this:
+      name: acme-orders-dev-one
+      ingress: INGRESS_TRAFFIC_INTERNAL_ONLY
+      template:
+        - service_account: workload@acme-orders-dev.iam.gserviceaccount.com
+          vpc_access:
+            - egress: ALL_TRAFFIC
+              network_interfaces:
+                - subnetwork: projects/acme-network/regions/us-east1/subnetworks/data
+          containers:
+            - image: registry.example.com/docs:2
+              ports: [{container_port: 3000}]
+              resources: [{limits: {cpu: "2", memory: 4Gi}}]
+              env:
+                - {name: DATABASE_AUTH, value: iam}
+                - {name: DATABASE_HOST, value: 10.20.0.5}
+                - {name: DATABASE_NAME, value: app}
+                - {name: DATABASE_USER, value: workload@acme-orders-dev.iam}
+                - {name: DOCUMENTS_STORAGE, value: acme-orders-dev-one-documents-6c353f}
+                - {name: EMBEDDING_MODEL, value: example-embedding-3}
+                - {name: GOOGLE_CLOUD_LOCATION, value: us-east1}
+                - {name: GOOGLE_CLOUD_PROJECT, value: acme-orders-dev}
+                - {name: LOG_LEVEL, value: info}
+                - {name: MODEL, value: example-model-2}
+                - {name: SEARCH_ENDPOINT, value: 10.20.0.5}
+              startup_probe: [{http_get: [{path: /up, port: 3000}]}]
+    module.service.google_cloud_run_v2_service_iam_member.caller["group:orders@acme.example"]:
+      member: group:orders@acme.example
+    module.postgres.google_sql_database_instance.this:
+      name: acme-orders-dev-one
+      settings:
+        - tier: db-custom-4-15360
+          availability_type: ZONAL
+          backup_configuration:
+            - backup_retention_settings: [{retained_backups: 8}]
+    module.postgres.google_sql_user.this:
+      name: workload@acme-orders-dev.iam
+    module.postgres.google_project_iam_member.sign_in:
+      member: serviceAccount:workload@acme-orders-dev.iam.gserviceaccount.com
+    module.postgres.google_compute_address.this:
+      subnetwork: projects/acme-network/regions/us-east1/subnetworks/data
+  # The app gets no role on the project through its identity: main.tf grants the only one.
+  absent: [module.identity.google_project_iam_member.this]
