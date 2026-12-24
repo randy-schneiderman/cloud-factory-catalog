@@ -74,6 +74,17 @@ variable "identity_id" {
   }
 }
 
+variable "registry_server" {
+  description = "Host name of the Azure container registry the image comes from, which the app signs in to as its identity. Null: the image can be pulled without signing in."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.registry_server == null || can(regex("^[a-z0-9-]+[.]azurecr[.]io$", var.registry_server))
+    error_message = "registry_server must be the host name of an Azure container registry, such as acme.azurecr.io."
+  }
+}
+
 variable "app_subnet_id" {
   description = "Subnet delegated to Microsoft.App/environments, which nothing else uses."
   type        = string

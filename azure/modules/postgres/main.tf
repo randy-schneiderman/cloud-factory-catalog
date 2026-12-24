@@ -55,7 +55,8 @@ resource "azurerm_postgresql_flexible_server" "this" {
 
   lifecycle {
     # Stops a change that would replace the server, such as another name. It does not stop taking the
-    # whole item out of the app spec: this block is then gone too. See the README.
+    # whole item out of the app spec: this block is then gone too. The account's policy refuses to
+    # delete the server then. See the README.
     prevent_destroy = true
 
     ignore_changes = [
@@ -73,17 +74,6 @@ resource "azurerm_postgresql_flexible_server_configuration" "tls" {
   name      = "require_secure_transport"
   server_id = azurerm_postgresql_flexible_server.this.id
   value     = "on"
-}
-
-resource "azurerm_postgresql_flexible_server_database" "app" {
-  name      = "app"
-  server_id = azurerm_postgresql_flexible_server.this.id
-  charset   = "UTF8"
-  collation = "en_US.utf8"
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 resource "azurerm_postgresql_flexible_server_active_directory_administrator" "app" {
@@ -111,6 +101,5 @@ module "endpoint" {
   depends_on = [
     azurerm_postgresql_flexible_server_active_directory_administrator.app,
     azurerm_postgresql_flexible_server_configuration.tls,
-    azurerm_postgresql_flexible_server_database.app,
   ]
 }

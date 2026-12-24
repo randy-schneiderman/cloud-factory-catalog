@@ -5,6 +5,9 @@ resources:
   - module.identity
   - module.postgres
   - module.service
+# The app cannot start before its identity may pull the image.
+depends_on:
+  module.service: [module.identity]
 refusals:
   - set: {high_availability: true}
     says: ["high_availability", "needs size medium or large"]
@@ -16,3 +19,5 @@ refusals:
     says: ["subnet must not be the same as app_subnet"]
   - set: {variables: {AZURE_CLIENT_ID: x}}
     says: ["AZURE_CLIENT_ID", "this item sets it"]
+  - set: {registry: "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeimages", image: "acmeimages.azurecr.io.example.com/orders:1"}
+    says: ["image must be in the registry given", "acmeimages.azurecr.io/"]

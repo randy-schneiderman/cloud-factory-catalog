@@ -170,6 +170,36 @@ run "large" {
 }
 
 # An app's name has at most 32 characters, no capitals and no two hyphens in a row.
+run "registry" {
+  variables {
+    registry_server = "acme.azurecr.io"
+  }
+
+  assert {
+    condition     = one(azurerm_container_app.this.registry).server == "acme.azurecr.io" && one(azurerm_container_app.this.registry).identity == var.identity_id
+    error_message = "the app must pull its image as its own identity"
+  }
+}
+
+run "public_image" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_container_app.this.registry) == 0
+    error_message = "without a registry the app must sign in to none"
+  }
+}
+
+run "refuses_other_registry" {
+  command = plan
+
+  variables {
+    registry_server = "registry.example.com"
+  }
+
+  expect_failures = [var.registry_server]
+}
+
 run "awkward_name" {
   command = plan
 

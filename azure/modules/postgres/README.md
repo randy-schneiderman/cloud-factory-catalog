@@ -14,7 +14,8 @@ company's subnet and no public access.
 | `subnet_id` | the subnet that holds the address. Not a delegated one |
 | `private_dns_zones` | the company's zones by name, as resource IDs. `privatelink.postgres.database.azure.com` is the one used. Default `{}`: the company registers the address itself |
 
-Outputs: `host` (the server's own name; the port is 5432) and `database` (`app`).
+Outputs: `host` (the server's own name; the port is 5432) and `database` (`postgres`, the one Azure makes with
+the server).
 
 - **No public access.** The only way in is a [private endpoint](../private-endpoint/README.md). Until its
   address is in DNS, `host` leads nowhere.
@@ -26,7 +27,7 @@ Outputs: `host` (the server's own name; the port is 5432) and `database` (`app`)
 - **After a failover** Terraform leaves the zones as they are.
 - The server's name ends with 6 characters of a hash of the subscription ID, since it has to be unique in all
   of Azure.
-- The database, its administrator and the server's setting take no tags. Azure also makes a network
+- The server's administrator and its setting take no tags. Azure also makes a network
   interface for the endpoint, without tags.
 
 ## The app is the administrator
@@ -55,43 +56,54 @@ With the access token of its managed identity as the password:
 
 ## What protects it from deletion
 
-| | Stopped? |
+| | Stopped by |
 |---|---|
-| A change that would replace the server, such as another name | yes: the plan fails (`prevent_destroy`) |
-| **Taking the item out of the app spec** | **no. The pipeline deletes the server and its data** |
-| Deleting it with the deploy identity in another way | no |
+| A change that would replace the server, such as another name | `prevent_destroy`: the plan fails, and nothing is touched |
+| Taking the item out of the app spec | the policy of [`account`](../../solutions/account/README.md) that refuses to delete a Postgres server. **The run fails, and the data is safe** |
 
-Terraform's protection sits in the code of this module, so it goes when the module's call goes. Azure's own
-protection is a delete lock, and the deploy identity may not make one, since locks also guard the factory's
-own things. **So the platform team puts one on each database that matters**, after the first run:
+Terraform's own protection sits in the code of this module, so it goes when the module's call goes. The
+policy then refuses the deletion with `RequestDisallowedByPolicy`.
 
-```sh
-az lock create --name keep-database --lock-type CanNotDelete --subscription <cloud_id> \
-  --resource-group <group> --resource-type Microsoft.DBforPostgreSQL/flexibleServers --resource <server>
-```
+**The policy looks at the server, not at a database in it.** That is why the module uses the database
+`postgres`, which Azure makes with every server, and none of its own: Terraform deletes a database of its own
+before it tries the server. An app that makes further databases does not add them to Terraform, so they are
+safe too.
 
-With the lock, taking the item out deletes the app and the database's address and then stops with
-`ScopeLocked`. The data and the app's identity stay. Put the item back and run the pipeline: it makes the rest
-anew, and the app gets a new address.
+What the run deletes before it stops:
 
-If a server is deleted all the same, Microsoft keeps its backups for five days and describes how to restore
-it, without a guarantee. Stop the pipeline first, since a run would make a new, empty server of the same name,
-and ask the platform team at once.
+- the app and all that belongs to it, `url` included
+- the database's private address, its administrator and the app's identity
+
+The server, its data and the resource group stay. **Nobody can reach the server or sign in to it then.** Every
+later run of the team's pipeline fails at the same place, until the item is back or the removal is finished.
+
+**It was a mistake?** Put the item back and run the pipeline. It makes the rest anew. The app gets a new
+address and a new identity of the same name. Whether PostgreSQL lets the new one use the old one's tables is
+not proven live: the platform team may have to give them to it.
 
 ### Removing it on purpose
 
-1. If there is a lock, the platform team removes it:
+One order, for everyone:
 
-   ```sh
-   az lock delete --name keep-database --subscription <cloud_id> \
-     --resource-group <group> --resource-type Microsoft.DBforPostgreSQL/flexibleServers --resource <server>
-   ```
-2. The team takes the item out of the app spec and runs the pipeline. That also works after a run that the
-   lock stopped, and after someone deleted the server by hand.
+1. **The team** takes the item out of the app spec and runs the pipeline. The run deletes the app and fails at
+   the server. From now on nothing writes to the database.
+2. **The platform team** makes a last copy, if the data is still needed. The server's own backups go with it.
+   To get in, it makes itself an Entra administrator of the server, and a private endpoint in a group of its
+   own. It takes the copy with `pg_dump`, tries it, and deletes that endpoint.
+3. **The platform team** makes a policy exemption for this one server, as
+   [`account`](../../solutions/account/README.md) describes. No other server is open to deletion then.
+4. **The team** runs the pipeline again. It deletes the server and the group.
+5. **The platform team** checks that the exemption is gone too.
 
-Tried with the real provider against a stand-in for Azure: the refused change of name, the run that the lock
-stops, putting the item back, and removal with the lock gone or the server gone. The `az` commands were not
-run.
+If someone has deleted the server by hand, step 1 deletes the rest and does not fail. With the item still in
+the app spec, a run would make a new, empty server of the same name. So stop the pipeline first, and ask the
+platform team at once: Microsoft keeps the backups of a deleted server for five days and describes how to
+restore it, without a guarantee.
+
+Tried with the real provider against a stand-in for Azure that refuses to delete the server: the refused change
+of name, the run that stops and what it deletes, a second such run, putting the item back, the run after the
+refusal is lifted, and a server that was deleted by hand. The policy itself, the exemption and step 2 were not
+tried.
 
 ## Not proven live
 
@@ -100,12 +112,12 @@ to change, also after the storage has grown and the zones were swapped. Known fr
 only:
 
 - that Azure finds a new identity at once when it is made administrator. If not, run the pipeline again
-- that the administrator may make tables in `app`. By Microsoft's documentation the schema `public` belongs
+- that the administrator may make tables in `postgres`. By Microsoft's documentation the schema `public` belongs
   to the administrators' role
 - that Azure refuses a standby for `small`, and which regions have the sizes and zones
 - the token's lifetime, and which root certificate the server's chain ends in
-- that a lock on the server also covers its databases, and that Azure lets a backup be restored after a
-  deletion
+- that the account's policy refuses the deletion for the deploy identity, and an exemption lifts it
+- that Azure lets a backup be restored after a deletion
 
 It calls [`names`](../names/README.md) and [`private-endpoint`](../private-endpoint/README.md) by relative
 path: when one changes, give this module a new version.

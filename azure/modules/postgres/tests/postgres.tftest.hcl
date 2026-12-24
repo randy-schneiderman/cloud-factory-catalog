@@ -69,8 +69,8 @@ run "server" {
   }
 
   assert {
-    condition     = azurerm_postgresql_flexible_server_database.app.name == "app" && azurerm_postgresql_flexible_server_database.app.server_id == azurerm_postgresql_flexible_server.this.id && output.database == "app"
-    error_message = "the database app must be on this server"
+    condition     = output.database == "postgres"
+    error_message = "the database must be the one Azure makes with the server"
   }
 }
 

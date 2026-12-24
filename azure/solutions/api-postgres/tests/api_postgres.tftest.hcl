@@ -33,7 +33,7 @@ run "sign_in" {
       LOG_LEVEL       = "info"
       AZURE_CLIENT_ID = "77777777-7777-7777-7777-777777777777"
       DATABASE_HOST   = "mockserver.postgres.database.azure.com"
-      DATABASE_NAME   = "app"
+      DATABASE_NAME   = "postgres"
       DATABASE_USER   = "acme-orders-dev-api"
       DATABASE_AUTH   = "entra"
     })
@@ -41,7 +41,7 @@ run "sign_in" {
   }
 
   assert {
-    condition     = output.url == "https://api.mock-00000000.eastus.azurecontainerapps.io" && output.database_host == "mockserver.postgres.database.azure.com" && output.database_name == "app" && output.service_identity == "88888888-8888-8888-8888-888888888888"
+    condition     = output.url == "https://api.mock-00000000.eastus.azurecontainerapps.io" && output.database_host == "mockserver.postgres.database.azure.com" && output.database_name == "postgres" && output.service_identity == "88888888-8888-8888-8888-888888888888"
     error_message = "the outputs must be those of the app, the database and the identity"
   }
 
@@ -55,7 +55,8 @@ run "sign_in" {
 run "wiring" {
   variables {
     name              = "one"
-    image             = "registry.example.com/orders:2"
+    image             = "acmeorders.azurecr.io/orders:2"
+    registry          = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders"
     port              = 3000
     health_path       = "/up"
     size              = "large"
@@ -77,6 +78,30 @@ run "wiring" {
     condition     = azurerm_resource_group.this.name == "acme-orders-dev-one" && local.environment.DATABASE_USER == "acme-orders-dev-one"
     error_message = "name must keep two uses apart"
   }
+}
+
+# The deploy identity can grant nothing there. Azure can add a hash to a registry's host name.
+run "registry_elsewhere" {
+  variables {
+    image    = "acmeimages-a1b2c3.azurecr.io/orders:2"
+    registry = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeimages"
+  }
+
+  assert {
+    condition     = local.registry_is_in == false && local.image_host == "acmeimages-a1b2c3.azurecr.io"
+    error_message = "the registry's owner grants the role on a registry in another subscription"
+  }
+}
+
+run "image_elsewhere" {
+  command = plan
+
+  variables {
+    image    = "acmeimages.example.com/orders:2"
+    registry = "/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeimages"
+  }
+
+  expect_failures = [azurerm_resource_group.this]
 }
 
 run "first_subnet" {

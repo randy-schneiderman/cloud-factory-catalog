@@ -24,6 +24,17 @@ variable "image" {
   }
 }
 
+variable "registry" {
+  description = "Resource ID of the Azure container registry that image is in. Null: the image can be pulled without signing in."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.registry == null || can(regex("^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[^/]+/providers/Microsoft[.]ContainerRegistry/registries/[A-Za-z0-9]{5,50}$", var.registry))
+    error_message = "registry must be the resource ID of a container registry: /subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.ContainerRegistry/registries/<name>."
+  }
+}
+
 variable "port" {
   description = "Port your app listens on."
   type        = number

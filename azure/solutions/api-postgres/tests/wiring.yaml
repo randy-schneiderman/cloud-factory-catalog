@@ -2,6 +2,10 @@
   expect:
     module.identity.azurerm_user_assigned_identity.this:
       name: acme-orders-dev-one
+    module.identity.azurerm_role_assignment.this["registry"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders
+      role_definition_name: AcrPull
+      principal_id: 88888888-8888-8888-8888-888888888888
     module.postgres.azurerm_postgresql_flexible_server.this:
       sku_name: GP_Standard_D4ds_v5
       backup_retention_days: 20
@@ -22,10 +26,16 @@
       virtual_network_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev
     module.service.azurerm_container_app.this:
       identity: [{type: UserAssigned, identity_ids: [/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock]}]
+      registry: [{server: acmeorders.azurecr.io, identity: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock}]
       ingress: [{target_port: 3000, external_enabled: true, allow_insecure_connections: false}]
-      template: [{container: [{image: "registry.example.com/orders:2", cpu: 2, memory: 4Gi, liveness_probe: [{path: /up}], env: [{name: AZURE_CLIENT_ID}, {name: DATABASE_AUTH, value: entra}, {name: DATABASE_HOST}, {name: DATABASE_NAME}, {name: DATABASE_USER, value: acme-orders-dev-one}, {name: LOG_LEVEL, value: info}]}]}]
+      template: [{container: [{image: "acmeorders.azurecr.io/orders:2", cpu: 2, memory: 4Gi, liveness_probe: [{path: /up}], env: [{name: AZURE_CLIENT_ID}, {name: DATABASE_AUTH, value: entra}, {name: DATABASE_HOST}, {name: DATABASE_NAME, value: postgres}, {name: DATABASE_USER, value: acme-orders-dev-one}, {name: LOG_LEVEL, value: info}]}]}]
   absent: ["module.postgres.module.endpoint.azurerm_private_endpoint.unregistered[0]"]
 - run: long_name
   expect:
     module.postgres.module.endpoint.azurerm_private_endpoint.unregistered[0]:
       subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps
+- run: registry_elsewhere
+  expect:
+    module.service.azurerm_container_app.this:
+      registry: [{server: acmeimages-a1b2c3.azurecr.io, identity: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock}]
+  absent: ['module.identity.azurerm_role_assignment.this']

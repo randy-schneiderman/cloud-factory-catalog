@@ -5,17 +5,17 @@ version: 0.1.0
 fits: A container API with a managed Postgres database. Anyone on the company network can call it, without signing in. May need a public_ip exception until it is tried live
 needs_network: true
 notes:
+  - "Taking this item out needs the platform team, so ask them first. The run deletes the app and its url, then fails at the database server, with the data safe. The platform team makes a last copy and lifts the policy for that server; then run the pipeline again."
   - "The app signs in to the database without a password. For every new connection, get an Entra token with the scope https://ossrdbms-aad.database.windows.net/.default and use it as the password; it runs out after some hours at most."
-  - "The app receives DATABASE_HOST, DATABASE_NAME, DATABASE_USER, DATABASE_AUTH (entra) and AZURE_CLIENT_ID, by which Azure's client libraries find the app's identity. The database's port is 5432, and connections need TLS."
-  - "Do not put AZURE_CLIENT_ID, IDENTITY_ENDPOINT, IDENTITY_HEADER or a name that starts with CONTAINER_APP_ in variables: the plan fails."
+  - "The app receives DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID, by which Azure's client libraries find its identity."
+  - "Do not set in variables what the app receives, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or a name that starts with CONTAINER_APP_: the plan fails."
   - "Only this app can sign in to the database. It starts empty, so the app makes its own tables. Try again if the first sign-in is refused: a new identity can take minutes to be known."
-  - "Anyone on the company network can call the API over HTTPS, without signing in, and nobody from the internet can. The app must check its callers itself."
-  - "The app must listen on port and answer health_path within four minutes of starting. Later, three failed checks in a row restart it, so that path must not fail because the database is away."
-  - "The image must be built for linux/amd64 and be one that can be pulled without signing in: a private registry does not work in this version. Give every release its own tag or digest: a new image under the same tag deploys nothing."
-  - "With no requests no copy of the app runs, so the first request waits for a start. At most 10 copies run, and nothing on a copy's disk is kept."
+  - "Everyone on the company network can call the API over HTTPS, without signing in; nobody on the internet can. The app must check its callers itself."
+  - "The app must listen on port and answer health_path within four minutes of starting. Later, three failed checks in a row restart it, so that path must not fail because the database is away. With no requests no copy runs, so the first one waits for a start."
+  - "The image must be built for linux/amd64. For one in a private Azure container registry, set registry; other private registries do not work. Give every release its own tag or digest: a new image under the same tag deploys nothing."
+  - "If registry is in another subscription, the first run makes the app's managed identity (named by the naming pattern, with this use's name) and then fails at the app. The registry's owner grants that identity AcrPull on the registry; then run the pipeline again."
   - "Each use needs its own app_subnet: at least /27, delegated to Microsoft.App/environments, used by nothing else. The network team makes it. Changing it later replaces the app and changes url."
   - "Azure may give the app a public address for outgoing traffic, which the public_ip guardrail may refuse. Then the platform team must allow an exception."
-  - "Removing this item deletes the database and its data. If the platform team has put a delete lock on the database, the removal stops there until they take the lock away. Ask for one if the data matters."
   - "The app's logs can only be watched live until the platform team adds a diagnostic setting to its environment."
 uses: [azure/container-service@0.1.0, azure/postgres@0.1.0, azure/workload-identity@0.1.0]
 outputs: [url, database_host, database_name, service_identity]
@@ -78,6 +78,10 @@ settings:
       type: boolean
       description: "Whether the database has a standby that takes over if it fails."
       default: false
+    registry:
+      type: string
+      description: "azure only: resource ID of the container registry your image is in, if it is a private one; the app pulls from it as its own identity."
+      pattern: "^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[^/]+/providers/Microsoft[.]ContainerRegistry/registries/[A-Za-z0-9]{5,50}$"
     app_subnet:
       type: string
       description: "azure only: name of a subnet delegated to Microsoft.App/environments that nothing else uses, not even another use of this item."

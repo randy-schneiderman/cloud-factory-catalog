@@ -4,6 +4,12 @@ locals {
   app_subnet_id = local.subnets[var.app_subnet]
   subnet_id     = var.subnet == null ? var.context.network.subnets[0] : local.subnets[var.subnet]
 
+  # A registry's resource ID holds its subscription and its name. The host name is taken from the image,
+  # since Azure can add a hash to it.
+  image_host     = split("/", var.image)[0]
+  registry_name  = var.registry == null ? "" : lower(split("/", var.registry)[8])
+  registry_is_in = var.registry == null ? false : lower(split("/", var.registry)[2]) == lower(var.context.boundary.cloud_id)
+
   environment = merge(var.variables, {
     # Azure's client libraries read this one. Without it they do not know which identity to use.
     AZURE_CLIENT_ID = module.identity.client_id
@@ -42,17 +48,24 @@ resource "azurerm_resource_group" "this" {
       condition     = !contains(keys(var.variables), "AZURE_CLIENT_ID")
       error_message = "variables may not hold AZURE_CLIENT_ID: this item sets it to the app's own identity."
     }
+
+    # Otherwise the app would send a token of its identity to a host that is not the registry.
+    precondition {
+      condition     = var.registry == null || can(regex("^${local.registry_name}(-[a-z0-9]+)?[.]azurecr[.]io/.", var.image))
+      error_message = "image must be in the registry given: with registry, it starts with ${local.registry_name}.azurecr.io/, or with the longer name Azure shows as the registry's login server."
+    }
   }
 }
 
-# The app's own identity. Its only right is on the database.
+# The app's own identity. Its only rights are on the database and on the registry it pulls from. The
+# deploy identity can grant nothing outside the boundary's subscription: there the registry's owner does.
 module "identity" {
   source = "../../modules/workload-identity"
 
   context        = var.context
   resource_group = azurerm_resource_group.this.name
   name           = module.identity_name.value
-  grants         = {}
+  grants         = local.registry_is_in ? { registry = { scope = var.registry, role = "AcrPull" } } : {}
 }
 
 module "postgres" {
@@ -73,15 +86,19 @@ module "postgres" {
 module "service" {
   source = "../../modules/container-service"
 
-  context        = var.context
-  resource_group = azurerm_resource_group.this.name
-  name           = var.name
-  image          = var.image
-  port           = var.port
-  health_path    = var.health_path
-  size           = var.size
-  variables      = local.environment
-  identity_id    = module.identity.id
-  app_subnet_id  = local.app_subnet_id
-  network_id     = var.context.network.id
+  context         = var.context
+  resource_group  = azurerm_resource_group.this.name
+  name            = var.name
+  image           = var.image
+  registry_server = var.registry == null ? null : local.image_host
+  port            = var.port
+  health_path     = var.health_path
+  size            = var.size
+  variables       = local.environment
+  identity_id     = module.identity.id
+  app_subnet_id   = local.app_subnet_id
+  network_id      = var.context.network.id
+
+  # The app cannot start before its identity may pull the image.
+  depends_on = [module.identity]
 }

@@ -5,7 +5,8 @@ network only.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `image` | your app's container image. It must be one that can be pulled without signing in | required |
+| `image` | your app's container image | required |
+| `registry` | azure only: resource ID of the Azure container registry `image` is in, if it is private | none: the image can be pulled without signing in |
 | `app_subnet` | azure only: name of a subnet delegated to `Microsoft.App/environments`. **Each use needs one to itself** | required |
 | `name` | keeps two uses in one boundary apart. Never change it | `api` |
 | `port` | the port your app listens on | 8080 |
@@ -39,9 +40,34 @@ Built from [`container-service`](../../modules/container-service/README.md),
 - A network with its own DNS servers has to forward names to Azure's resolver, or `url` is not found.
 - The resource providers `Microsoft.App`, `Microsoft.ContainerService`, `Microsoft.DBforPostgreSQL`,
   `Microsoft.ManagedIdentity` and `Microsoft.Network` are registered, as [here](../../README.md).
-- Ask the platform team for a [delete lock](../../modules/postgres/README.md#what-protects-it-from-deletion)
-  on a database that matters, and for a diagnostic setting if the app's
+- Ask the platform team for a diagnostic setting if the app's
   [logs](../../modules/container-service/README.md#logs) should be kept.
+- The item links a private DNS zone of its own to the network, for the app's name only.
+  [Why, and which right it takes](../../modules/container-service/README.md#its-address).
+
+## A private image
+
+Set `registry`, and start `image` with the registry's login server, such as `acmeorders.azurecr.io/orders:1`.
+The app pulls as its own identity, without a password.
+
+- **The registry is in the boundary's subscription:** the item grants the identity `AcrPull` on it. If the
+  registry was added to an app that already runs, the first pull can come too early. The old revision goes on
+  serving. Run the pipeline again after some minutes.
+- **It is in another subscription:** the pipeline may not grant anything there. The first run makes the identity
+  and the database, then fails at the app. The registry's owner grants the role, then the pipeline runs again:
+
+  ```sh
+  az identity show --subscription <cloud_id> --resource-group <group> --name <identity> \
+    --query principalId --output tsv
+  az role assignment create --role AcrPull --scope <registry> \
+    --assignee-object-id <the ID above> --assignee-principal-type ServicePrincipal
+  ```
+
+  `<group>` and `<identity>` are both the naming pattern with this use's `name` in it, such as
+  `acme-orders-dev-api`. Very long names end with a hash.
+- After a removal and a new start the identity is a new one, so the owner grants again.
+
+These commands were not run, and no pull was tried live.
 
 ## What your app must do
 
@@ -49,13 +75,13 @@ Built from [`container-service`](../../modules/container-service/README.md),
   same tag deploys nothing.
 - Listen on `port`, and answer `health_path` within four minutes of starting. Do not let that path fail
   because the database is away, or the app is restarted for it.
-- **Check its callers itself.** Anyone on the company network can call it, without signing in.
+- **Check its callers itself.** Everyone on the company network can call it, without signing in.
 - Connect to the database with these variables, which `variables` may not hold:
 
   | Variable | Value |
   |---|---|
   | `DATABASE_HOST` | the server's name. The port is 5432 |
-  | `DATABASE_NAME` | `app` |
+  | `DATABASE_NAME` | `postgres` |
   | `DATABASE_USER` | the name of the app's managed identity |
   | `DATABASE_AUTH` | `entra` |
   | `AZURE_CLIENT_ID` | the identity's client ID. Azure's client libraries read it |
@@ -87,6 +113,7 @@ Built from [`container-service`](../../modules/container-service/README.md),
 |---|---|
 | `name` | **never change it.** It would mean new, empty resources, so the plan fails |
 | `image`, `port`, `health_path`, `variables` | starts a new revision of the app. The old one serves until the new one is healthy |
+| `registry` | starts a new revision of the app. The new registry needs the grant [first](#a-private-image) |
 | `size` | a new revision of the app, and a restart of the database |
 | `backup_days` | nothing restarts |
 | `high_availability` | adds or removes the standby. The database stays up |
@@ -99,9 +126,10 @@ memory.
 
 ## Removing it
 
-**Taking the item out of the app spec deletes the database and its data**, unless the platform team has put a
-lock on it. Then the pipeline deletes the app and stops at the database.
-[How to remove it, and what to do after a mistake](../../modules/postgres/README.md#what-protects-it-from-deletion).
+**This needs the platform team. Ask it first.** Taking the item out of the app spec deletes the app and its
+`url`, then the run fails at the database server: the account's policy refuses to delete it. The data is safe.
+The platform team makes a last copy and lifts the policy for that one server, then the pipeline runs again.
+[The whole order, and what to do after a mistake](../../modules/postgres/README.md#removing-it-on-purpose).
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from
 documentation or memory only.

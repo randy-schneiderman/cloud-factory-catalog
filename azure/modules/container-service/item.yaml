@@ -24,6 +24,7 @@ settings:
         not: {type: string, pattern: "^(CONTAINER_APP_.*|IDENTITY_ENDPOINT|IDENTITY_HEADER)$"}
       default: {}
     identity_id: {type: string}
+    registry_server: {type: string, pattern: "^[a-z0-9-]+[.]azurecr[.]io$"}
     app_subnet_id: {type: string}
     network_id: {type: string}
     resource_group: {type: string}

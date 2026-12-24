@@ -72,6 +72,15 @@ resource "azurerm_container_app" "this" {
     identity_ids = [var.identity_id]
   }
 
+  # Without a password: the identity needs the role AcrPull on the registry.
+  dynamic "registry" {
+    for_each = var.registry_server == null ? [] : [var.registry_server]
+    content {
+      server   = registry.value
+      identity = var.identity_id
+    }
+  }
+
   ingress {
     # "External" means from outside the environment, not from the internet. The environment is
     # internal, so its only address is a private one in the company's network. With false, only other

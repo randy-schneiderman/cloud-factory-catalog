@@ -1,0 +1,7 @@
+registry:
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders/
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders/repositories/orders
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acme-orders
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.Storage/storageAccounts/acmeorders
+  - acmeorders.azurecr.io

@@ -10,6 +10,7 @@ One container on Azure Container Apps, for the company network only.
 | `size` | `small` 0.5 vCPU and 1 GiB, `medium` 1 vCPU and 2 GiB, `large` 2 vCPU and 4 GiB |
 | `variables` | environment variables. Never a secret. Default none |
 | `identity_id` | resource ID of the managed identity the app runs as |
+| `registry_server` | host name of the Azure container registry the image is in, such as `acme.azurecr.io`. Default none: the image can be pulled without signing in |
 | `app_subnet_id` | a subnet delegated to `Microsoft.App/environments`, at least `/27`. **Nothing else may use it**, not even another copy of this module |
 | `network_id` | the network in which the app's address is looked up |
 
@@ -34,11 +35,15 @@ Not tried live: try it before you rely on it. The address lets nobody in.
 
 Azure makes up a domain for each environment, such as `<random>.eastus.azurecontainerapps.io`. The module
 makes a private DNS zone for exactly that domain, with one record for all names in it, and links it to the
-network. The name is unique, so it clashes with no other zone.
+network.
 
-- The link is a part of the zone, in the item's own group. It changes no setting of the network. The deploy
-  identity's role allows it: it needs `Microsoft.Network/virtualNetworks/join/action`, which `boundary` does
-  not take away.
+- **Why it may link a zone to the company's network:** Azure makes the domain unique to this one environment.
+  So the zone answers for this app's name only, and hides no name of the company or of another item. No zone
+  of the company is touched. The company cannot make the zone beforehand, since the domain is not known before
+  the environment exists.
+- **The right it takes:** whoever runs this needs `Microsoft.Network/virtualNetworks/join/action` on the
+  network. In the boundary's own subscription the deploy identity's role holds it, as long as `boundary` does
+  not take it away. For a network in another subscription, the network team must have given it.
 - **A network with DNS servers of its own does not see the zone** unless they forward
   `azurecontainerapps.io` to Azure's resolver. The network team sets that up. The same goes for networks
   that are only connected to this one.
@@ -47,8 +52,13 @@ network. The name is unique, so it clashes with no other zone.
 
 - Outgoing traffic leaves through the subnet, by the routes of the company's network. If those have none to
   the internet, the image's registry must be reachable another way.
-- **The image must be one that can be pulled without signing in.** The module passes no credentials to a
-  registry, so a private one does not work in 0.1.0.
+- **A private image** comes from an Azure container registry, given in `registry_server`. The app signs in to
+  it as its own identity, which needs the role `AcrPull` there. The module does not grant it. Other private
+  registries do not work. Without `registry_server`, the image must be one that can be pulled without signing
+  in.
+- A registry with a firewall or a private address must be reachable from the app's subnet. One that gives
+  rights per repository does not go by `AcrPull` (from memory only): its owner gives the identity
+  `Container Registry Repository Reader`.
 - The app has four minutes to start. After that, three failed health checks in a row, 30 seconds apart,
   restart it. So `health_path` should not fail just because a database is away.
 - With no requests it runs no copy, and the first request waits for one to start. At most 10 run at once.
@@ -80,5 +90,6 @@ finds nothing to change. Known from documentation or memory only:
 - that the deploy identity may link the zone, also when the network's group has a lock
 - that a profile environment accepts the subnet, and that no other can share it
 - how probes, scaling to zero and the redirect behave
+- pulling from a private registry, and how soon after the grant it works
 
 It calls [`names`](../names/README.md) by relative path: when that changes, give this module a new version.
