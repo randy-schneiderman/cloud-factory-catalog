@@ -13,7 +13,7 @@ One container on Cloud Run, for the company network only.
 | `subnet_id` | the subnet all of its traffic leaves through |
 | `callers` | who may call it: `serviceAccount:`, `group:` or `user:` and an email, in lower case. `allUsers`, `allAuthenticatedUsers`, `domain:` and all else are refused. Default none |
 
-Outputs: `url`, and `built`, what the service was made with, for the tests of a solution.
+Output: `url`.
 
 - **Ingress is internal**, whatever the `public_ip` guardrail says.
 - **Callers must sign in** with a Google identity. Those in `callers` get `roles/run.invoker` on this
@@ -44,6 +44,8 @@ The tests use a simulated provider. Known from documentation, secondary sources 
   service that sends its own traffic to that network, as this one does.
 - That the service agent's grants from `account` are enough for the subnet.
 - The longest name and the four minutes.
+- Which registries Cloud Run pulls from, and that its service agent needs
+  `roles/artifactregistry.reader` on a repository in another project.
 
 - That the deploy identity's `roles/run.admin` lets it grant `roles/run.invoker` on a service.
 - That the company's organization policies let each caller in. `iam.allowedPolicyMemberDomains` may

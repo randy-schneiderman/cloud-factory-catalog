@@ -5,7 +5,7 @@ version: 0.1.0
 fits: A container on Cloud Run that only the company network can reach, that lets in only the callers named
 needs_network: true
 uses: []
-outputs: [url, built]
+outputs: [url]
 settings:
   type: object
   additionalProperties: false

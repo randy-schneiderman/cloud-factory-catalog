@@ -13,8 +13,7 @@ A PostgreSQL 17 database on Cloud SQL, with an address in the company's subnet a
 | `subnet_id` | the subnet that holds the address |
 | `extensions` | extensions the app will create: `pg_trgm`, `vector`. This checks the names only. The app runs `CREATE EXTENSION` itself, since Terraform does not sign in to the database |
 
-Outputs: `host` (the address; the port is 5432), `database` (`app`), `user`, and `built`, what the
-database was made with, for the tests of a solution.
+Outputs: `host` (the address; the port is 5432), `database` (`app`) and `user`.
 
 - **No public address.** Private Service Connect: an endpoint, which is an internal address and a
   forwarding rule, in the company's subnet. Only this project may make one. It makes no DNS zone.

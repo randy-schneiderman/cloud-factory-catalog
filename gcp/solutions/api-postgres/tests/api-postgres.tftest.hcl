@@ -45,6 +45,7 @@ run "sign_in" {
 }
 
 # Every setting with a value of its own, none of them a default, so that one lost or swapped shows.
+# wiring.yaml says where each must arrive.
 run "settings_arrive" {
   variables {
     name              = "one"
@@ -55,34 +56,8 @@ run "settings_arrive" {
     backup_days       = 20
     high_availability = true
     subnet            = "data"
+    variables         = { LOG_LEVEL = "info" }
     callers           = ["group:orders@acme.example"]
-  }
-
-  assert {
-    condition = jsonencode(module.service.built) == jsonencode({
-      callers         = ["group:orders@acme.example"]
-      cpu             = "2"
-      health_path     = "/up"
-      image           = "registry.example.com/orders:2"
-      memory          = "4Gi"
-      name            = "acme-orders-dev-one"
-      port            = 3000
-      service_account = "workload@acme-orders-dev.iam.gserviceaccount.com"
-      subnet_id       = "projects/acme-network/regions/us-east1/subnetworks/data"
-      variables       = local.environment
-    })
-    error_message = "the service must be built from the settings given"
-  }
-
-  assert {
-    condition = jsonencode(module.postgres.built) == jsonencode({
-      availability_type = "REGIONAL"
-      name              = "acme-orders-dev-one"
-      retained_backups  = 21
-      subnet_id         = "projects/acme-network/regions/us-east1/subnetworks/data"
-      tier              = "db-custom-4-15360"
-    })
-    error_message = "the database must be built from the settings given"
   }
 }
 
