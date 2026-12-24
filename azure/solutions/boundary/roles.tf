@@ -67,8 +67,8 @@ locals {
   ]
 
   # The roles it may grant, beside the subnet join role. None of them can change anything the identity
-  # itself cannot: the two for clusters act inside an AKS cluster, which the identity may already
-  # reconfigure or delete. The IDs are Microsoft's, the same in every tenant, checked in its
+  # itself cannot: the two for clusters act inside an AKS cluster, which it can already open for itself
+  # by switching on local accounts or `run_command`. The IDs are Microsoft's, the same in every tenant, checked in its
   # documentation at github.com/MicrosoftDocs/azure-docs.
   grantable = {
     "Storage Blob Data Contributor"        = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
@@ -89,12 +89,17 @@ locals {
   roles = join(", ", concat(values(local.grantable), [azurerm_role_definition.subnet_join.role_definition_id]))
   self  = azurerm_user_assigned_identity.deploy.principal_id
 
-  # Only the listed roles, and never to itself. A new grant is in the request, one to remove is the
-  # resource.
-  grant_condition = join(" AND ", [for rule in [["write", "@Request"], ["delete", "@Resource"]] : join("", [
+  # Only the listed roles, never to itself, and to apps only, not to people: but for reading files,
+  # which data-landing-zone also gives to groups. A new grant is in the request, one to remove is the
+  # resource, and whoever holds it may be removed.
+  apps_only = join("", [
+    " AND (@Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
+    " OR @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.grantable["Storage Blob Data Reader"]}})",
+  ])
+  grant_condition = join(" AND ", [for rule in [["write", "@Request", local.apps_only], ["delete", "@Resource", ""]] : join("", [
     "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/${rule[0]}'}))",
     " OR (${rule[1]}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.roles}}",
-    " AND ${rule[1]}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {${local.self}}))",
+    " AND ${rule[1]}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {${local.self}}${rule[2]}))",
   ])])
 }
 

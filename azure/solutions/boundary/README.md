@@ -92,7 +92,7 @@ Four roles, all on this subscription only:
 | Role | For |
 |---|---|
 | `factory-deploy-<boundary.id>` | managing resources: everything, less [the list below](#what-it-may-not-do) |
-| `Role Based Access Control Administrator`, with a condition | granting and removing the roles listed below, never for itself |
+| `Role Based Access Control Administrator`, with a condition | granting and removing the roles listed below, never for itself, and to people only `Storage Blob Data Reader` |
 | `Storage Blob Data Contributor`, `Storage Queue Data Contributor` | the state, and the storage of the apps |
 
 It may grant only these: `factory-subnet-join-<boundary.id>`, `Storage Blob Data Contributor` and
@@ -148,10 +148,12 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
     [refuses this](../account/README.md#our-own-rules). Code there has the deploy identity's rights without
     GitHub, the workflow or an approval, and keeps them after `deploy_subject` changes.
   - **So put no stronger identity in this subscription**, such as one of the company's automation.
-- **Give the listed roles to anyone**, people and guests included, on the whole subscription. The
-  condition checks the role, not who gets it or where. `Storage Blob Data Reader` there includes the state.
-  `Azure Kubernetes Service RBAC Writer` there reads and changes what is in every AKS cluster of the
-  subscription.
+- **Give the listed roles to any app**, of any owner, on the whole subscription. The condition does not see
+  where a role is given. `Azure Kubernetes Service RBAC Writer` on the subscription amounts to administrator
+  of every AKS cluster in it and of its nodes.
+- **Give `Storage Blob Data Reader` to anyone**, people and guests included. On the whole subscription that
+  includes the state. The condition keeps people from the other roles, but not from this one, which
+  `data-landing-zone` gives to groups.
 - **Hand out links to the state** and other blobs, signed with its Entra sign-in. Each works for up to
   seven days, for anyone.
 - **Copy data out**: links to disks and snapshots, storage reached from the internet.
@@ -255,7 +257,8 @@ From Microsoft's documentation, not from a real tenant:
 
 - that the lock does not stop signing in through the federated credential, or reading, writing and leasing
   state with Entra ID
-- that Azure accepts the condition. If it is refused, the apply fails and nothing is handed on
+- that Azure accepts the condition, and refuses a person for the roles that are for apps. If the condition
+  is refused, the apply fails and nothing is handed on
 - that ten minutes are enough for a removed role, and a minute for a new lock
 - the two fixes for [a run that stopped half way](#a-run-that-stopped-half-way)
 - that the lock on the group does not stop the role on the subscription from being removed
