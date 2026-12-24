@@ -82,7 +82,8 @@ allow it too: `factory-permissions-boundary` allows everything but what protects
   `CREATE TABLE ... (...) LOCATION 's3://<curated>/...' TBLPROPERTIES ('table_type'='ICEBERG')`.
 - **A plain `CREATE TABLE AS SELECT` fails.** These workgroups refuse a location of its own for it, so its
   files would go to the query results and be deleted after 30 days, unreadable to readers. The transform
-  policy denies writing there, in both workgroups.
+  policy denies writing there, in both workgroups. Don't run one in the workgroup of another landing zone
+  that a role can also read: nothing refuses it there.
 - A query that reaches `query_limit_gb` is stopped, and Athena still charges for what it scanned.
 - Files in landing that moved to Glacier Instant Retrieval can still be queried at once, but reading
   them costs more, and one deleted or replaced within 90 days of the move is charged for the 90.
