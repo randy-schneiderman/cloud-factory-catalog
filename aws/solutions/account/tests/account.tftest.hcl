@@ -696,6 +696,7 @@ run "no_data" {
         "athena:GetSession*",
         "bedrock:GetAgentMemory",
         "bedrock:GetInvocationStep",
+        "bedrock:AgenticRetrieve*",
         "bedrock:Retrieve*",
         "cassandra:Select",
         "codeartifact:GetPackageVersionAsset",

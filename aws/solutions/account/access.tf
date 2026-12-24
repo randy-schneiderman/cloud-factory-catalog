@@ -103,6 +103,7 @@ locals {
     # People, devices and what AI services read or remember.
     "bedrock:GetAgentMemory",
     "bedrock:GetInvocationStep",
+    "bedrock:AgenticRetrieve*",
     "bedrock:Retrieve*",
     "cognito-idp:AdminGetUser",
     "cognito-idp:ListUsers",
