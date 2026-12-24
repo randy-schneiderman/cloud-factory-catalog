@@ -1,0 +1,209 @@
+locals {
+  # The validation of subnet makes sure that it exists.
+  subnets   = { for id in var.context.network.subnets : split("/", id)[10] => id }
+  subnet_id = var.subnet == null ? var.context.network.subnets[0] : local.subnets[var.subnet]
+
+  # Unique in all of Azure, as the storage account's name is.
+  workspace_name = "${module.workspace_name.value}${substr(sha256(lower(var.context.boundary.cloud_id)), 0, 6)}"
+
+  # Writers must be service principals, which Azure checks when told so: no person gets write access.
+  # A reader may be a group, so Azure is left to look the type up. toset: an entry may be repeated.
+  grants = merge(
+    { for id in toset(var.ingest_identities) : "ingest ${id}" => {
+    container = "landing", role = "Storage Blob Data Contributor", principal = id, type = "ServicePrincipal" } },
+    { for id in toset(var.transform_identities) : "transform landing ${id}" => {
+    container = "landing", role = "Storage Blob Data Reader", principal = id, type = "ServicePrincipal" } },
+    { for id in toset(var.transform_identities) : "transform curated ${id}" => {
+    container = "curated", role = "Storage Blob Data Contributor", principal = id, type = "ServicePrincipal" } },
+    { for id in toset(var.reader_identities) : "reader ${id}" => {
+    container = "curated", role = "Storage Blob Data Reader", principal = id, type = null } },
+  )
+}
+
+data "azurerm_client_config" "current" {}
+
+module "group_name" {
+  source = "../../modules/names"
+
+  pattern    = var.context.naming.pattern
+  name       = var.name
+  max_length = 90
+}
+
+module "workspace_name" {
+  source = "../../modules/names"
+
+  pattern    = lower(var.context.naming.pattern)
+  name       = var.name
+  max_length = 40
+  compact    = true
+}
+
+# The private endpoints' names, which get "-blob" and the like.
+module "resource_name" {
+  source = "../../modules/names"
+
+  pattern    = var.context.naming.pattern
+  name       = var.name
+  max_length = 75
+}
+
+resource "azurerm_resource_group" "this" {
+  name     = module.group_name.value
+  location = var.context.boundary.region
+  tags     = var.context.tags
+}
+
+# The account, and the container the workspace keeps its own files in. The data's containers are
+# below, made last, so that a removal stops at them.
+module "store" {
+  source = "../../modules/object-store"
+
+  context            = var.context
+  resource_group     = azurerm_resource_group.this.name
+  name               = var.name
+  containers         = ["workspace"]
+  data_lake          = true
+  archive_after_days = var.archive_after_days
+  archive_containers = ["landing"]
+  public_access      = false
+}
+
+module "blob_endpoint" {
+  source = "../../modules/private-endpoint"
+
+  context           = var.context
+  resource_group    = azurerm_resource_group.this.name
+  name              = "${module.resource_name.value}-blob"
+  target_id         = module.store.id
+  subresource       = "blob"
+  zone              = "privatelink.blob.core.windows.net"
+  subnet_id         = local.subnet_id
+  private_dns_zones = var.private_dns_zones
+}
+
+module "dfs_endpoint" {
+  source = "../../modules/private-endpoint"
+
+  context           = var.context
+  resource_group    = azurerm_resource_group.this.name
+  name              = "${module.resource_name.value}-dfs"
+  target_id         = module.store.id
+  subresource       = "dfs"
+  zone              = "privatelink.dfs.core.windows.net"
+  subnet_id         = local.subnet_id
+  private_dns_zones = var.private_dns_zones
+}
+
+# Serverless SQL only: no dedicated pool is ever made. No SQL administrator and no password exist,
+# since only Entra ID signs in.
+resource "azurerm_synapse_workspace" "this" {
+  name                = local.workspace_name
+  resource_group_name = azurerm_resource_group.this.name
+  location            = var.context.boundary.region
+  tags                = var.context.tags
+
+  # From the name, so that planning calls nothing on the storage's data address.
+  storage_data_lake_gen2_filesystem_id = "https://${module.store.name}.dfs.core.windows.net/workspace"
+  managed_resource_group_name          = "${local.workspace_name}-managed"
+
+  azuread_authentication_only          = true
+  public_network_access_enabled        = false
+  managed_virtual_network_enabled      = true
+  data_exfiltration_protection_enabled = true
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  lifecycle {
+    # A new name would replace the workspace, with the SQL objects the team made in it.
+    prevent_destroy = true
+
+    precondition {
+      condition     = !startswith(local.workspace_name, "factory")
+      error_message = "name must not start with factory."
+    }
+  }
+
+  # The workspace's container is in it.
+  depends_on = [module.store]
+}
+
+module "sql_endpoint" {
+  source = "../../modules/private-endpoint"
+
+  context           = var.context
+  resource_group    = azurerm_resource_group.this.name
+  name              = "${module.resource_name.value}-sql"
+  target_id         = azurerm_synapse_workspace.this.id
+  subresource       = "SqlOnDemand"
+  zone              = "privatelink.sql.azuresynapse.net"
+  subnet_id         = local.subnet_id
+  private_dns_zones = var.private_dns_zones
+}
+
+# Serverless SQL is not in a network of the company, so it cannot use the private endpoints. This lets
+# this one workspace, and nothing else, reach the storage, which stays closed to the public.
+resource "azurerm_storage_account_network_rules" "this" {
+  storage_account_id = module.store.id
+  default_action     = "Deny"
+  bypass             = ["None"]
+
+  private_link_access {
+    endpoint_resource_id = azurerm_synapse_workspace.this.id
+  }
+}
+
+resource "azurerm_synapse_workspace_sql_aad_admin" "this" {
+  count = var.sql_admin == null ? 0 : 1
+
+  synapse_workspace_id = azurerm_synapse_workspace.this.id
+  login                = "sql-admin"
+  object_id            = var.sql_admin
+  tenant_id            = data.azurerm_client_config.current.tenant_id
+}
+
+# Made after everything that stays on a removal. The account's policy refuses to delete a container, so
+# a run that takes the item out stops here and keeps what these depend on, the workspace and its SQL
+# objects included.
+resource "azurerm_storage_container" "data" {
+  for_each = toset(["landing", "curated"])
+
+  name                  = each.key
+  storage_account_id    = module.store.id
+  container_access_type = "private"
+
+  depends_on = [
+    module.store,
+    module.blob_endpoint,
+    module.dfs_endpoint,
+    module.sql_endpoint,
+    azurerm_storage_account_network_rules.this,
+    azurerm_synapse_workspace_sql_aad_admin.this,
+  ]
+}
+
+resource "azurerm_role_assignment" "identities" {
+  for_each = local.grants
+
+  scope                = azurerm_storage_container.data[each.value.container].id
+  role_definition_name = each.value.role
+  principal_id         = each.value.principal
+  principal_type       = each.value.type
+}
+
+# What the workspace reads for SQL logins that are let use its identity: it reads the data, and writes
+# only its own container. So an SQL administrator cannot write data through it.
+resource "azurerm_role_assignment" "workspace" {
+  for_each = {
+    landing   = { scope = azurerm_storage_container.data["landing"].id, role = "Storage Blob Data Reader" }
+    curated   = { scope = azurerm_storage_container.data["curated"].id, role = "Storage Blob Data Reader" }
+    workspace = { scope = "${module.store.id}/blobServices/default/containers/workspace", role = "Storage Blob Data Contributor" }
+  }
+
+  scope                = each.value.scope
+  role_definition_name = each.value.role
+  principal_id         = azurerm_synapse_workspace.this.identity[0].principal_id
+  principal_type       = "ServicePrincipal"
+}

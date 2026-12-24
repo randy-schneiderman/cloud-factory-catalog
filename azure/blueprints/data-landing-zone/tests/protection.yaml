@@ -1,0 +1,33 @@
+resources:
+  - azurerm_resource_group.this
+  - azurerm_synapse_workspace.this
+  - azurerm_synapse_workspace_sql_aad_admin.this
+  - azurerm_storage_account_network_rules.this
+  - azurerm_storage_container.data
+  - azurerm_role_assignment.identities
+  - azurerm_role_assignment.workspace
+  - module.group_name
+  - module.workspace_name
+  - module.resource_name
+  - module.store
+  - module.blob_endpoint
+  - module.dfs_endpoint
+  - module.sql_endpoint
+prevent_destroy: [azurerm_synapse_workspace.this]
+# The account's policy refuses to delete a data container, so a removal stops there and keeps all of
+# this.
+depends_on:
+  azurerm_storage_container.data:
+    - azurerm_resource_group.this
+    - azurerm_synapse_workspace.this
+    - azurerm_synapse_workspace_sql_aad_admin.this
+    - azurerm_storage_account_network_rules.this
+    - module.store
+    - module.blob_endpoint
+    - module.dfs_endpoint
+    - module.sql_endpoint
+refusals:
+  - set: {subnet: elsewhere}
+    says: ["subnet must be one of", "apps, containers"]
+  - set: {ingest_identities: ["app@acme.com"]}
+    says: ["ingest_identities takes object IDs"]

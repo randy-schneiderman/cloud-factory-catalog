@@ -35,6 +35,23 @@ variable "archive_after_days" {
   }
 }
 
+variable "archive_containers" {
+  description = "Archive only the blobs of these containers. Null archives those of every container."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = var.archive_containers == null ? true : length(var.archive_containers) > 0
+    error_message = "archive_containers must name a container, or be left out."
+  }
+}
+
+variable "public_access" {
+  description = "Whether the account can be reached from outside the company network, with a sign-in. When off, give it private endpoints."
+  type        = bool
+  default     = true
+}
+
 variable "expire_after_days" {
   description = "Delete current blobs this many days after their last change. Null keeps them."
   type        = number

@@ -1,0 +1,16 @@
+ingest_identities:
+  - [11111111-aaaa-bbbb-cccc-111111111111]
+  - [11111111-AAAA-BBBB-CCCC-111111111111]
+  - ["group:11111111-aaaa-bbbb-cccc-111111111111"]
+  - [app@acme.com]
+transform_identities:
+  - [22222222-aaaa-bbbb-cccc-222222222222]
+  - [22222222aaaabbbbcccc222222222222]
+reader_identities:
+  - [33333333-aaaa-bbbb-cccc-333333333333]
+  - ["33333333-aaaa-bbbb-cccc-333333333333 "]
+  - ["*"]
+sql_admin:
+  - 44444444-aaaa-bbbb-cccc-444444444444
+  - 44444444-AAAA-bbbb-cccc-444444444444
+  - admin@acme.com

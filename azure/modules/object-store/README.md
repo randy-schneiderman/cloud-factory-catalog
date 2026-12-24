@@ -9,6 +9,8 @@ A storage account with private containers.
 | `containers` | names of the containers |
 | `data_lake` | Data Lake Storage Gen2. Default `false` |
 | `archive_after_days` | move blobs to the archive tier this long after their last change. Default: never |
+| `archive_containers` | archive only the blobs of these containers. Default: all |
+| `public_access` | reachable from outside the company network, with a sign-in. Default `true` |
 | `expire_after_days` | delete current blobs this long after their last change. Must be more than `archive_after_days`. Default: never |
 
 Outputs: `id`, `name`, `blob_endpoint`.
@@ -29,8 +31,9 @@ Outputs: `id`, `name`, `blob_endpoint`.
   days.
 - Locally redundant storage (`LRS`): copies in one datacentre, none in another zone or region.
 
-**It is not limited to the company network.** Every request needs sign-in, but the account can be
-reached from outside, so that teams and pipelines can load data.
+**Unless `public_access` is `false`, it is not limited to the company network.** Every request needs
+sign-in, but the account can be reached from outside, so that teams and pipelines can load data. With
+`public_access` set to `false`, the caller gives it private endpoints.
 
 ## What the apply needs
 

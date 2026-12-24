@@ -157,3 +157,11 @@ mock_resource "azurerm_backup_policy_vm" {
     id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.RecoveryServices/vaults/mock/backupPolicies/mock"
   }
 }
+
+mock_resource "azurerm_synapse_workspace" {
+  defaults = {
+    id                     = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Synapse/workspaces/mockworkspace"
+    connectivity_endpoints = { sqlOnDemand = "mockworkspace-ondemand.sql.azuresynapse.net" }
+    identity               = { principal_id = "12121212-1212-1212-1212-121212121212", tenant_id = "00000000-0000-0000-0000-000000000000" }
+  }
+}

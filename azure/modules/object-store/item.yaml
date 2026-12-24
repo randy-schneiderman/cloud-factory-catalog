@@ -16,4 +16,6 @@ settings:
     data_lake: {type: boolean, default: false}
     archive_after_days: {type: integer, minimum: 1}
     expire_after_days: {type: integer, minimum: 1}
+    archive_containers: {type: array, items: {type: string}, minItems: 1}
+    public_access: {type: boolean, default: true}
     resource_group: {type: string}

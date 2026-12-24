@@ -250,3 +250,44 @@ run "expiry_not_after_archive" {
 
   expect_failures = [var.expire_after_days]
 }
+
+run "reachable_from_outside_by_default" {
+  assert {
+    condition     = azurerm_storage_account.this.public_network_access == "Enabled"
+    error_message = "teams and pipelines load data from outside unless the caller says otherwise"
+  }
+}
+
+run "closed_to_the_public" {
+  variables {
+    public_access = false
+  }
+
+  assert {
+    condition     = azurerm_storage_account.this.public_network_access == "Disabled"
+    error_message = "the account must have no public access"
+  }
+}
+
+run "archive_some_containers" {
+  variables {
+    data_lake          = true
+    archive_after_days = 90
+    archive_containers = ["landing"]
+  }
+
+  assert {
+    condition     = tolist(azurerm_storage_management_policy.this[0].rule[0].filters[0].prefix_match) == tolist(["landing/"])
+    error_message = "only the blobs of the named container are archived"
+  }
+}
+
+run "no_container_to_archive" {
+  command = plan
+
+  variables {
+    archive_containers = []
+  }
+
+  expect_failures = [var.archive_containers]
+}

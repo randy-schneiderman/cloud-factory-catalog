@@ -39,6 +39,8 @@ resource "azurerm_storage_account" "this" {
   is_hns_enabled           = var.data_lake
 
   # Sign-in is Entra ID only, and nothing is readable without it.
+  public_network_access = var.public_access ? "Enabled" : "Disabled"
+
   shared_access_key_enabled        = false
   default_to_oauth_authentication  = true
   local_user_enabled               = false
@@ -81,7 +83,8 @@ resource "azurerm_storage_management_policy" "this" {
       enabled = true
 
       filters {
-        blob_types = rule.value.types
+        blob_types   = rule.value.types
+        prefix_match = rule.value.name != "archive" || var.archive_containers == null ? null : [for c in var.archive_containers : "${c}/"]
       }
 
       actions {
