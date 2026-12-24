@@ -148,3 +148,18 @@ mock_resource "aws_ecs_task_definition" {
     arn = "arn:aws:ecs:us-east-1:222233334444:task-definition/acme-orders-dev-api:1"
   }
 }
+
+# Canonical's public parameter with the newest Ubuntu image.
+mock_data "aws_ssm_parameter" {
+  defaults = {
+    insecure_value = "ami-0123456789abcdef0"
+  }
+}
+
+mock_resource "aws_instance" {
+  defaults = {
+    id         = "i-0123456789abcdef0"
+    arn        = "arn:aws:ec2:us-east-1:222233334444:instance/i-0123456789abcdef0"
+    private_ip = "10.0.0.10"
+  }
+}
