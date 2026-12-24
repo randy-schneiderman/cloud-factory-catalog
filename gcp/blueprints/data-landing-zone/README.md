@@ -1,7 +1,7 @@
 # gcp/data-landing-zone
 
 A place for incoming data: a landing bucket, a curated bucket and a BigQuery dataset for the
-curated tables, each with an identity that may do one thing.
+curated tables, with grants for the identities you name to load, transform and read.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -88,6 +88,13 @@ nothing changes.
 | Setting | What a change does |
 |---|---|
 | `archive_after_days` | changes the landing bucket's rule in place. Files already in `ARCHIVE` stay there |
+| `ingest_identities` | adds or removes that identity's right to add files to landing |
+| `transform_identities` | adds or removes its grants on both buckets and the dataset, and its right to run jobs, which a reader keeps |
+| `reader_identities` | adds or removes its grants on curated and the dataset, and its right to run jobs, which a transform identity keeps |
+
+Two uses that name the same identity share one `roles/bigquery.jobUser` grant on the project. After
+removing it from one of them, or taking one out, run the pipeline once more: until then it can't run
+queries for the other.
 
 ## Removing it
 

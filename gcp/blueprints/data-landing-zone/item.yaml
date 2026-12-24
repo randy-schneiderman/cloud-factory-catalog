@@ -13,6 +13,7 @@ notes:
   - "This item sets the dataset's list of who has access: an entry added to it by hand, an authorized view included, is removed by the next run."
   - "People with the factory's read access see that the buckets and tables exist, but cannot read files or rows. Name them in reader_identities to let them."
   - "Read tables with query jobs. The BigQuery Storage Read API needs a role that is not granted, so turn it off in tools that use it."
+  - "Two uses that name the same identity share its right to run jobs: after removing it from one of them, or taking one out, run the pipeline once more. Until then it cannot run queries for the other."
   - "Never change name: a new one means new, empty resources, and the plan is refused."
   - "Removal needs the platform team, so ask them first. A run with the item taken out fails at the dataset and removes nothing of it until they delete the dataset and empty the buckets."
 uses: [gcp/names@0.1.0, gcp/object-store@0.1.0]
