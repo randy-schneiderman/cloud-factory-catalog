@@ -71,6 +71,42 @@ mock_data "azurerm_policy_definition_built_in" {
   }
 }
 
+mock_data "azurerm_location" {
+  defaults = {
+    zone_mappings = [
+      { logical_zone = "1", physical_zone = "eastus-az1" },
+      { logical_zone = "2", physical_zone = "eastus-az3" },
+      { logical_zone = "3", physical_zone = "eastus-az2" },
+    ]
+  }
+}
+
+mock_data "azurerm_subnet" {
+  defaults = {
+    route_table_id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/routeTables/to-firewall"
+  }
+}
+
+mock_data "azurerm_route_table" {
+  defaults = {
+    route = [{ name = "out", address_prefix = "0.0.0.0/0", next_hop_type = "VirtualAppliance", next_hop_in_ip_address = "10.0.0.4" }]
+  }
+}
+
+mock_resource "azurerm_kubernetes_cluster" {
+  defaults = {
+    id              = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ContainerService/managedClusters/mock"
+    fqdn            = "mock-abcd1234.hcp.eastus.azmk8s.io"
+    oidc_issuer_url = "https://eastus.oic.prod-aks.azure.com/00000000-0000-0000-0000-000000000000/dddddddd-dddd-dddd-dddd-dddddddddddd/"
+  }
+}
+
+mock_resource "azurerm_federated_identity_credential" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock/federatedIdentityCredentials/mock"
+  }
+}
+
 mock_resource "azurerm_storage_account" {
   defaults = {
     id                    = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Storage/storageAccounts/mockaccount"

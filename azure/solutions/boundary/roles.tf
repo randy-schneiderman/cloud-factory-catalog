@@ -67,8 +67,9 @@ locals {
   ]
 
   # The roles it may grant, beside the subnet join role. None of them can change anything the identity
-  # itself cannot. The IDs are Microsoft's, the same in every tenant, checked in its documentation at
-  # github.com/MicrosoftDocs/azure-docs.
+  # itself cannot: the two for clusters act inside an AKS cluster, which the identity may already
+  # reconfigure or delete. The IDs are Microsoft's, the same in every tenant, checked in its
+  # documentation at github.com/MicrosoftDocs/azure-docs.
   grantable = {
     "Storage Blob Data Contributor"        = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
     "Storage Blob Data Reader"             = "2a2b9908-6ea1-4ae2-8e65-a410df84e7d1"
@@ -80,6 +81,9 @@ locals {
     "Cognitive Services OpenAI User"       = "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd"
     "Search Index Data Contributor"        = "8ebe5a00-799e-43f5-93ac-243d3dce84a7"
     "Search Index Data Reader"             = "1407120a-92aa-4202-b7e9-c0e197c71c8f"
+
+    "Azure Kubernetes Service RBAC Writer"       = "a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb"
+    "Azure Kubernetes Service Cluster User Role" = "4abbcc35-e782-43d8-92c5-2d3f1bd2253f"
   }
 
   roles = join(", ", concat(values(local.grantable), [azurerm_role_definition.subnet_join.role_definition_id]))

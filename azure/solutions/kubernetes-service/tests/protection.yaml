@@ -1,0 +1,50 @@
+resources:
+  - azurerm_resource_group.this
+  - azurerm_kubernetes_cluster.this
+  - azurerm_federated_identity_credential.workload
+  - azurerm_role_assignment.deployer_user
+  - azurerm_role_assignment.deployer_writer
+  - terraform_data.deployers
+  - terraform_data.subnet
+  - time_sleep.granted
+  - module.group_name
+  - module.resource_name
+  - module.control_plane
+  - module.workload
+  - module.backend
+prevent_destroy: [azurerm_kubernetes_cluster.this]
+# A new cluster would have the old one's name, and Azure refuses a second grant that is the same.
+no_create_before_destroy:
+  - azurerm_kubernetes_cluster.this
+  - azurerm_role_assignment.deployer_user
+  - azurerm_role_assignment.deployer_writer
+ignore_changes:
+  # A region can gain zones later, and other zones would mean other machines. The rest is what a company's
+  # own automation switches on, which a run must not switch off.
+  azurerm_kubernetes_cluster.this:
+    - "default_node_pool[0].zones"
+    - azure_policy_enabled
+    - microsoft_defender
+    - monitor_metrics
+    - oms_agent
+    - upgrade_override
+depends_on:
+  # So a removal reaches the cluster, which Azure refuses to delete, before the storage and its grant.
+  azurerm_kubernetes_cluster.this:
+    - module.backend
+    - module.workload
+    - module.control_plane
+    - time_sleep.granted
+    - data.azurerm_route_table.this
+    - terraform_data.subnet
+  time_sleep.granted: [module.control_plane]
+  # Every grant goes before one is made: a number may get the ID another number still holds.
+  azurerm_role_assignment.deployer_user: [terraform_data.deployers]
+  azurerm_role_assignment.deployer_writer: [terraform_data.deployers]
+refusals:
+  - set: {subnet: elsewhere}
+    says: ["subnet must be one of", "apps, containers"]
+  - set: {kubernetes_version: "1.34.2"}
+    says: ["kubernetes_version", "such as 1.34"]
+  - set: {deployers: ["someone@acme.example"]}
+    says: ["deployers", "object (principal) ID", "not a name"]

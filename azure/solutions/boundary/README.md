@@ -97,8 +97,10 @@ Four roles, all on this subscription only:
 
 It may grant only these: `factory-subnet-join-<boundary.id>`, `Storage Blob Data Contributor` and
 `Reader`, `Storage Queue Data Contributor`, `Reader`, `Message Processor` and `Message Sender`, `AcrPull`,
-`Cognitive Services OpenAI User`, `Search Index Data Contributor` and `Reader`. An item whose workload
-needs another adds it to `grantable` in `roles.tf` in the same change.
+`Cognitive Services OpenAI User`, `Search Index Data Contributor` and `Reader`, and for the runners of
+[`kubernetes-service`](../kubernetes-service/README.md) `Azure Kubernetes Service RBAC Writer` and
+`Azure Kubernetes Service Cluster User Role`. An item that needs another adds it to `grantable` in
+`roles.tf` in the same change.
 
 ## What it may not do
 
@@ -148,6 +150,8 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   - **So put no stronger identity in this subscription**, such as one of the company's automation.
 - **Give the listed roles to anyone**, people and guests included, on the whole subscription. The
   condition checks the role, not who gets it or where. `Storage Blob Data Reader` there includes the state.
+  `Azure Kubernetes Service RBAC Writer` there reads and changes what is in every AKS cluster of the
+  subscription.
 - **Hand out links to the state** and other blobs, signed with its Entra sign-in. Each works for up to
   seven days, for anyone.
 - **Copy data out**: links to disks and snapshots, storage reached from the internet.
