@@ -96,6 +96,46 @@ run "machine" {
   }
 }
 
+run "hardening" {
+  assert {
+    condition     = aws_instance.this.metadata_options[0].http_put_response_hop_limit == 1
+    error_message = "the role's credentials do not leave the machine through a container's network"
+  }
+
+  assert {
+    condition     = aws_dlm_lifecycle_policy.this.policy_details[0].resource_types == tolist(["INSTANCE"])
+    error_message = "snapshots are of all the VM's disks, found by the VM's tag"
+  }
+
+  assert {
+    condition     = aws_dlm_lifecycle_policy.this.policy_details[0].schedule[0].copy_tags == true && aws_instance.this.root_block_device[0].tags.Name == "acme-orders-dev-vm"
+    error_message = "a snapshot carries the disk's Name, by which it is found"
+  }
+
+  assert {
+    condition = [for rule in aws_security_group.this.egress : [rule.protocol, rule.from_port, rule.to_port, rule.cidr_blocks]] == [
+      ["-1", 0, 0, tolist(["0.0.0.0/0"])],
+    ]
+    error_message = "one rule out, to everywhere: without it Session Manager and updates stop"
+  }
+}
+
+# The mocks fill an unset key_name with random text, so here they give an empty one. A key_name
+# that the module sets wins over it.
+run "no_key" {
+  state_key = "no_key"
+
+  override_resource {
+    target = aws_instance.this
+    values = { key_name = "" }
+  }
+
+  assert {
+    condition     = aws_instance.this.key_name == ""
+    error_message = "no SSH key: sign-in is through Session Manager"
+  }
+}
+
 run "no_way_in" {
   assert {
     condition     = length(aws_security_group.this.ingress) == 0
@@ -119,9 +159,23 @@ run "backups" {
     error_message = "the plan backs up into the item's vault, and the selection belongs to it"
   }
 
+  # Naming the resource type gets instances backed up whatever the region's service opt-in says.
+  # Conditions narrow resources (AND); a selection_tag would add to them (OR).
   assert {
-    condition     = one(aws_backup_selection.this.selection_tag).type == "STRINGEQUALS" && one(aws_backup_selection.this.selection_tag).value == aws_instance.this.tags[one(aws_backup_selection.this.selection_tag).key] && one(aws_backup_selection.this.selection_tag).value == "acme-orders-dev-vm"
-    error_message = "the VM, and only this item's VM, is backed up"
+    condition     = aws_backup_selection.this.resources == toset(["arn:aws:ec2:*:*:instance/*"]) && length(aws_backup_selection.this.selection_tag) == 0
+    error_message = "the selection names EC2 instances, and no tag selection adds anything else"
+  }
+
+  assert {
+    condition = [for c in aws_backup_selection.this.condition : [for e in c.string_equals : [e.key, e.value]]] == [
+      [["aws:ResourceTag/vm-backup", "acme-orders-dev-vm"]],
+    ] && aws_instance.this.tags["vm-backup"] == "acme-orders-dev-vm"
+    error_message = "of the instances, only this item's VM is backed up"
+  }
+
+  assert {
+    condition     = one(aws_backup_plan.this.rule).lifecycle[0].cold_storage_after == null
+    error_message = "no cold storage: it keeps a backup for at least 90 days more and slows a restore"
   }
 
   assert {

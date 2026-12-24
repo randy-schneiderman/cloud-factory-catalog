@@ -2,20 +2,22 @@ schema: catalog-item/v1
 item: aws/vm-backup
 tier: solution
 version: 0.1.0
-fits: A private Linux virtual machine with daily disk snapshots and daily backups, signed in to through Session Manager
+fits: A private Ubuntu 24.04 LTS virtual machine with daily disk snapshots and daily backups, signed in to through Session Manager
 needs_network: true
 uses: [aws/names@0.1.0, aws/workload-role@0.1.0]
 outputs: [instance_id, private_ip, instance_identity]
 notes:
-  - "Sign-in is through Session Manager only: no SSH key, no inbound rule. Nobody can sign in until the platform team grants ssm:StartSession; then run aws ssm start-session --target <instance_id>."
+  - "Sign-in is Session Manager only. Nobody can sign in until the platform team grants ssm:StartSession; then: aws ssm start-session --target <instance_id>. A session gets root through sudo, and with it the VM's role."
   - "Your network must let the VM reach Systems Manager (ssm, ssmmessages, ec2messages endpoints or another route). Updates and package installs also need a way to Ubuntu's mirrors or the company's own."
-  - "cloud_init runs once, as root, at the first start. Later changes do nothing. A failing script does not fail the pipeline: read /var/log/cloud-init-output.log on the VM."
-  - "Never put a secret in cloud_init: anyone with read access to the account, every program on the VM, the plan output and the Terraform state can read it."
+  - "cloud_init runs once, as root, at first start; later changes do nothing. A failing script does not fail the pipeline: see aws ec2 get-console-output, or /var/log/cloud-init-output.log on the VM."
+  - "No secrets in cloud_init or in what it prints: auditors can read user data, readers the console output, and it is on the VM, in the plan output and in the Terraform state."
   - "Ubuntu 24.04 LTS. A newer image never replaces the VM, so patching is your job. disk_gb can grow (file system follows at the next restart), never shrink. A size change stops and starts the VM."
-  - "Never change name. Daily EBS snapshots are kept snapshot_days; daily AWS Backup backups are kept backup_days. Neither exists before the first night."
-  - "Restores are done by the platform team, beside the VM, using the item's backup role. A copy restored from a backup is unmanaged and does not have the cloud_init script's user data."
-  - "Removing the item from the spec alone fails the pipeline run at the VM's termination protection; the VM, backups and snapshots stay. Put it back, or ask the platform team to remove it."
-  - "Removal by the platform team: turn termination protection off, remove the item and run, wait backup_days or delete the backups by hand, run again, then delete leftover snapshots. Backups stop at the first run."
+  - "Never change name. Daily snapshots are kept snapshot_days, daily backups backup_days. AWS tells nobody when one fails: after the first night have the platform team check for both, and set up alerts."
+  - "After the first backup ask the platform team for a trial restore: with backup:StartRestoreJob and iam:PassRole on the _backup role, into the VM's subnet, security group and role; sign in, delete it."
+  - "A restored copy holds what cloud_init installed, starts the same services with the same role, and is not managed here. The script should not run again on it (unproven): keep it safe on a used disk."
+  - "Removing the item from the spec alone fails the run at the VM's termination protection; VM, backups and snapshots stay. Put it back, or ask the platform team to remove it."
+  - "Removal: platform team turns protection off, item is removed and run. Backups stop, and every run of this app fails until the vault is empty (up to backup_days). To go on, delete them by hand."
+  - "After removal the leftover snapshots are deleted by hand: nothing expires them."
 settings:
   type: object
   additionalProperties: false

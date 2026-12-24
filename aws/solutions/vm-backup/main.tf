@@ -27,6 +27,14 @@ locals {
   # The snapshot policy and the backup selection both find the VM by this tag.
   tag = "vm-backup"
 
+  # Session Manager's AWS policy also reads every parameter in Parameter Store, where an account
+  # keeps configuration and often secrets. The account's own are denied: sessions need none.
+  instance_statements = [{
+    Effect   = "Deny"
+    Action   = "ssm:GetParameter*"
+    Resource = "arn:aws:ssm:*:${local.account_id}:parameter/*"
+  }]
+
   # Session Manager, and nothing else.
   instance_policies = ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
 
@@ -54,7 +62,8 @@ locals {
 
   snapshot_policies = ["arn:aws:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"]
 
-  # How long a backup cannot be deleted while the vault's lock is on. The least backup_days.
+  # The shortest retention the locked vault accepts for a new backup: the least backup_days. How
+  # long a backup cannot be deleted is its own retention, backup_days.
   locked_days = 7
 }
 
@@ -70,6 +79,7 @@ module "instance_role" {
   context             = var.context
   name                = var.name
   services            = ["ec2.amazonaws.com"]
+  statements          = local.instance_statements
   managed_policy_arns = local.instance_policies
 }
 
@@ -154,16 +164,22 @@ resource "aws_backup_plan" "this" {
   depends_on = [aws_backup_vault_lock_configuration.this]
 }
 
-# By tag, not by the VM's ARN, so that the VM can depend on the selection.
+# Which VM: not by its ARN, which would turn the order round. The VM depends on the selection.
 resource "aws_backup_selection" "this" {
   name         = module.backup_name.value
   plan_id      = aws_backup_plan.this.id
   iam_role_arn = module.backup_role.role_arn
 
-  selection_tag {
-    type  = "STRINGEQUALS"
-    key   = local.tag
-    value = module.name.value
+  # Naming the resource type backs instances up whatever the region's service opt-in says. A
+  # selection by tags alone obeys it, and would then quietly back up nothing. Not proven live.
+  resources = ["arn:aws:ec2:*:*:instance/*"]
+
+  # A condition narrows the resources to this item's VM. A selection_tag would add to them instead.
+  condition {
+    string_equals {
+      key   = "aws:ResourceTag/${local.tag}"
+      value = module.name.value
+    }
   }
 }
 
@@ -211,6 +227,8 @@ resource "aws_instance" "this" {
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
+    # The role's credentials do not reach a container behind the machine's own network.
+    http_put_response_hop_limit = 1
   }
 
   root_block_device {
