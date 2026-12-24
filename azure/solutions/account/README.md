@@ -109,9 +109,10 @@ Terraform deletes them first, and is only then refused the server or the account
 
 **What an attempt looks like.** A team takes an item out of its spec. The plan shows the deletion as usual,
 and the apply stops with a 403 that names the policy assignment. Terraform has by then already deleted other
-parts of the item, such as private endpoints and roles, and the virtual machine may be switched off. Put the
-item back in the spec and apply to repair that. A change that makes Terraform replace one of these resources
-is refused in the same way.
+parts of the item, such as private endpoints and roles. A virtual machine stays running: the provider asks
+Azure to delete it without switching it off first (seen with a stand-in, not proven live). Put the item back
+in the spec and apply to repair that. A change that makes Terraform replace one of these resources is refused
+in the same way.
 
 **What is still lost:**
 
