@@ -170,3 +170,28 @@ mock_resource "aws_eks_cluster" {
     endpoint = "https://0A1B2C3D4E5F60718293A4B5C6D7E8F9.gr7.us-east-1.eks.amazonaws.com"
   }
 }
+
+mock_resource "aws_s3vectors_vector_bucket" {
+  defaults = {
+    vector_bucket_arn = "arn:aws:s3vectors:us-east-1:222233334444:bucket/acme-orders-dev-mock"
+  }
+}
+
+mock_resource "aws_s3vectors_index" {
+  defaults = {
+    index_arn = "arn:aws:s3vectors:us-east-1:222233334444:bucket/acme-orders-dev-mock/index/documents"
+  }
+}
+
+mock_resource "aws_bedrockagent_knowledge_base" {
+  defaults = {
+    id  = "A1B2C3D4E5"
+    arn = "arn:aws:bedrock:us-east-1:222233334444:knowledge-base/A1B2C3D4E5"
+  }
+}
+
+mock_resource "aws_bedrockagent_data_source" {
+  defaults = {
+    data_source_id = "F6G7H8J9K0"
+  }
+}

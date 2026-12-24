@@ -2,22 +2,22 @@ schema: catalog-item/v1
 item: aws/private-ai-docs
 tier: blueprint
 version: 0.1.0
-fits: "An app that answers questions about your own documents with Amazon Bedrock models, on the company network only. You bring the app: its image reads, embeds and searches them and prompts the model. It gets a private S3 bucket, a Postgres database for the search index and the right to call your models"
+fits: "An app that answers questions about your own documents with Amazon Bedrock, on the company network only. A Bedrock knowledge base indexes a private S3 bucket of them every hour. You bring the app as an image: it takes questions, searches the knowledge base and prompts the model"
 needs_network: true
 notes:
-  - "You bring the app: its image reads, embeds and searches the documents and prompts the model. It is for linux/amd64, public or in ECR, with a new tag or digest per release. health_path answers 200-299 without sign-in within about 2 minutes and must not call a model or the database, or the run fails."
-  - "The app gets DATABASE_HOST, DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=secret, DATABASE_SECRET, SEARCH_ENDPOINT (= DATABASE_HOST), DOCUMENTS_STORAGE, MODEL, EMBEDDING_MODEL, AWS_REGION and AWS_DEFAULT_REGION. Do not set these in variables."
-  - "model and embedding_model: an ID the boundary's region serves, or a regional profile (us., eu.), which works only if the company allows each region that aws bedrock get-inference-profile --inference-profile-identifier <id> lists. Global ones are refused. So check the default embedding_model."
-  - "Before first use the platform team enables Anthropic's and other AWS Marketplace models, once per account (Anthropic also needs a use case form). Amazon's need neither. Call bedrock-runtime Converse or InvokeModel as the app's role. On 429 retry later. Models are retired: then change the setting."
-  - "The app only reads the bucket DOCUMENTS_STORAGE. It starts empty: only ingest_identities load it, and they read, add, replace and delete. Each is the ARN, arn:aws:iam::<account>:role/<name>, of an existing role of this account that a factory item made, such as a service_identity. No people."
-  - "The app runs CREATE EXTENSION IF NOT EXISTS vector and makes its tables; the default embedding model gives 1024 dimensions. Nothing announces new documents: list the bucket now and then, and drop deleted ones. Backups last 7 days, no standby: keep only what the documents can rebuild."
-  - "DATABASE_SECRET is the ARN of a secret, JSON with username and password: read it with an AWS SDK. The password changes every 7 days, so read it again when sign-in fails. Port 5432 with TLS."
-  - "Everything in the company's shared subnets and client_cidrs can call the app: it needs its own sign-in and must check who may see which document. Whoever controls the app's pipeline reaches documents and database too. HTTP until certificate_arn and hostname are set and DNS points there."
-  - "Never log prompts, answers or document text: everyone with read access to the account reads logs. Use bound parameters: the database's log can quote a bad value, though not the failed statement. Some models keep or share prompts: ask the platform team to set Bedrock's data retention to none."
-  - "The network team provides subnets in two zones with a way, by NAT or VPC endpoints, to bedrock-runtime, secretsmanager, logs, S3 and the image registry (ecr.api and ecr.dkr). Without it no container starts, or its calls time out."
-  - "Tokens are billed and nothing here caps them: limit answer length and ask the platform team for a budget alert. Take a role out of ingest_identities, in an earlier run, before that role is removed."
-  - "Never change name: the run deletes the app, then fails at the old database. Changing size restarts the database. Ask the platform team before you remove the item, or the run deletes the app and stops at the protected database."
-uses: [aws/container-service@0.1.0, aws/names@0.1.0, aws/object-store@0.1.0, aws/postgres@0.1.0]
+  - "You bring the app: its image takes the question, searches the knowledge base and prompts the model. It is for linux/amd64, public or in ECR, with a new tag or digest per release. health_path answers 200-299 without sign-in within about 2 minutes and must not call Bedrock, or the run fails."
+  - "The app gets SEARCH_ENDPOINT (the knowledge base ID, not a URL), MODEL, DOCUMENTS_STORAGE, AWS_REGION and AWS_DEFAULT_REGION. As the app's role, call Retrieve (bedrock-agent-runtime), then Converse or InvokeModel (bedrock-runtime). No RetrieveAndGenerate, and no reading the bucket."
+  - "model: an ID the boundary's region serves, or a regional profile (us., eu.), which works only if the company allows each region that aws bedrock get-inference-profile --inference-profile-identifier <id> lists. Global ones are refused. Models are retired: then change the setting."
+  - "embedding_model: a 1024-dimension model the region serves itself (no profile). Changing it replaces the knowledge base and index from the documents: SEARCH_ENDPOINT changes, and searches fail or find nothing until a sync finishes. Its region also needs S3 Vectors and knowledge bases."
+  - "Before first use the platform team enables Anthropic's and other AWS Marketplace models, once per account (Anthropic also needs a use case form). Amazon's need neither. Tokens are billed and nothing here caps them: ask for a budget alert. On 429 retry later."
+  - "A sync runs every hour: a new or changed document is searchable within about an hour plus indexing time, and a removed one is still found until then. Text files only: txt, md, html, doc(x), csv, xls(x), pdf, at most 50 MB each. Others are skipped, and nothing tells the app."
+  - "The bucket DOCUMENTS_STORAGE starts empty: only ingest_identities load it, and they read, add, replace and delete. Each is the ARN, arn:aws:iam::<account>:role/<name>, of an existing role of this account that a factory item made, such as a service_identity. No people."
+  - "Everything in the company's shared subnets and client_cidrs can call the app, which can find every document: it needs its own sign-in and must check who may see what. Whoever controls the app's pipeline reaches the documents too. HTTP until certificate_arn and hostname are set."
+  - "Never log questions, answers or document text: everyone with read access to the account reads logs. Some models keep or share prompts: ask the platform team to set Bedrock's data retention to none."
+  - "The network team provides subnets in two zones with a way, by NAT or VPC endpoints, to bedrock-agent-runtime, bedrock-runtime, logs, S3 and the image registry (ecr.api and ecr.dkr). Without it no container starts, or its calls time out."
+  - "Never change name. To remove the item, have the platform team empty the bucket first: else the run deletes the app and index, then fails at the bucket, which keeps the documents but loses versioning until the item is back. The index is rebuilt from the documents."
+  - "Take a role out of ingest_identities, in an earlier run, before that role is removed."
+uses: [aws/container-service@0.1.0, aws/names@0.1.0, aws/object-store@0.1.0]
 outputs: [url, documents_storage, service_identity]
 settings:
   type: object
@@ -41,9 +41,9 @@ settings:
       not: {type: string, pattern: "^global[.]"}
     embedding_model:
       type: string
-      description: "aws only: ID of the Bedrock model that makes the search index, or of a regional inference profile, as for model. Changing it means embedding every document again."
+      description: "aws only: ID of the Bedrock model that makes the search index, one with 1024 dimensions that the boundary's region serves itself, not an inference profile. Changing it replaces the index, which is then made again from the documents."
       pattern: "^[a-z0-9.:-]{1,128}$"
-      not: {type: string, pattern: "^global[.]"}
+      not: {type: string, pattern: "^(global|us|us-gov|eu|apac|au|jp|ca)[.]"}
       default: "amazon.titan-embed-text-v2:0"
     ingest_identities:
       type: array

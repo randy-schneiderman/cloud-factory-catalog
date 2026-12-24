@@ -51,7 +51,7 @@ ingest_identities:
   - ["acme-orders-dev-api"]
   - ["arn:aws:iam::222233334444:role/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
   - ["arn:aws:iam::222233334444:role/acme-orders-dev-api", "*"]
-model: &models
+model:
   - amazon.nova-lite-v1:0
   - us.amazon.nova-lite-v1:0
   - example.global.model-1
@@ -62,4 +62,16 @@ model: &models
   - "*"
   - amazon.*
   - ""
-embedding_model: *models
+embedding_model:
+  - amazon.titan-embed-text-v2:0
+  - cohere.embed-multilingual-v3
+  - example.us.embed-1
+  - us.cohere.embed-v4:0
+  - eu.cohere.embed-v4:0
+  - apac.cohere.embed-v4:0
+  - us-gov.example.embed-1
+  - global.cohere.embed-v4:0
+  - Example.embed-1
+  - arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v2:0
+  - "*"
+  - ""

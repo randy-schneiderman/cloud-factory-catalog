@@ -43,19 +43,20 @@ variable "model" {
 }
 
 variable "embedding_model" {
-  description = "ID of the Bedrock model that makes the index, or of a regional inference profile."
+  description = "ID of the Bedrock embedding model that makes the search index, with 1024 dimensions."
   type        = string
   default     = "amazon.titan-embed-text-v2:0"
   nullable    = false
 
   validation {
     condition     = can(regex("^[a-z0-9.:-]{1,128}$", var.embedding_model))
-    error_message = "embedding_model must be the ID of a Bedrock model or inference profile, such as amazon.nova-lite-v1:0 or us.amazon.nova-lite-v1:0, not an ARN."
+    error_message = "embedding_model must be the ID of a Bedrock embedding model, such as amazon.titan-embed-text-v2:0, not an ARN."
   }
 
+  # A knowledge base takes the model itself, so no profile, global or regional.
   validation {
-    condition     = !startswith(var.embedding_model, "global.")
-    error_message = "embedding_model must not be a global inference profile: it may run anywhere in the world, so the account's guardrails refuse it. Take a model of the boundary's region, or a regional profile."
+    condition     = !can(regex("^(global|us|us-gov|eu|apac|au|jp|ca)[.]", var.embedding_model))
+    error_message = "embedding_model must be the ID of a model that the boundary's region serves itself, not of an inference profile such as us.… or global.…."
   }
 }
 
@@ -127,8 +128,8 @@ variable "variables" {
 
   # What this blueprint sets beside those. Another region would take prompts elsewhere.
   validation {
-    condition     = length(setintersection(keys(var.variables), ["AWS_DEFAULT_REGION", "AWS_REGION", "EMBEDDING_MODEL"])) == 0
-    error_message = "variables must not set AWS_DEFAULT_REGION, AWS_REGION or EMBEDDING_MODEL: this item sets them, the region to the boundary's own."
+    condition     = length(setintersection(keys(var.variables), ["AWS_DEFAULT_REGION", "AWS_REGION"])) == 0
+    error_message = "variables must not set AWS_DEFAULT_REGION or AWS_REGION: this item sets the region to the boundary's own."
   }
 }
 

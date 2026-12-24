@@ -1,32 +1,47 @@
 # Every resource and module call: one more grant would not be seen by the tests.
 resources:
   - module.ingest_policy_name
+  - module.kb_name
+  - module.vector_bucket_name
+  - module.schedule_name
+  - module.kb_role_name
+  - module.sync_role_name
   - module.documents
-  - module.postgres
   - module.service
   - aws_iam_policy.ingest
   - aws_iam_role_policy_attachment.ingest
+  - aws_s3vectors_vector_bucket.this
+  - aws_s3vectors_index.this
+  - aws_iam_role.knowledge_base
+  - aws_iam_role_policy.knowledge_base
+  - aws_iam_role.sync
+  - aws_iam_role_policy.sync
+  - time_sleep.roles
+  - aws_bedrockagent_knowledge_base.this
+  - aws_bedrockagent_data_source.documents
+  - aws_scheduler_schedule.sync
 # A grant made again is the same grant.
 no_create_before_destroy: [aws_iam_role_policy_attachment.ingest]
 depends_on:
-  # A removal by mistake stops at the database's protection, before the bucket loses its versioning
-  # and its own protection.
-  module.postgres: [module.documents]
   # The app's own role may be named: it must exist first, and lose the grant before it goes.
   aws_iam_role_policy_attachment.ingest: [module.service]
+  # The roles' rights are in place, and have had time to arrive, before AWS tries them.
+  time_sleep.roles: [aws_iam_role_policy.knowledge_base]
+  aws_bedrockagent_knowledge_base.this: [time_sleep.roles, aws_s3vectors_index.this]
+  aws_scheduler_schedule.sync: [aws_iam_role_policy.sync]
 refusals:
   - set: {variables: {DATABASE_HOST: x}}
     says: ["must not set DATABASE_HOST"]
   - set: {variables: {AWS_REGION: us-west-2}}
-    says: ["must not set AWS_DEFAULT_REGION, AWS_REGION or EMBEDDING_MODEL"]
-  - set: {variables: {EMBEDDING_MODEL: x}}
-    says: ["this item sets them"]
+    says: ["must not set AWS_DEFAULT_REGION or AWS_REGION"]
+  - set: {embedding_model: "us.cohere.embed-v4:0"}
+    says: ["embedding_model", "not of an inference profile"]
   - set: {variables: {AWS_DEFAULT_REGION: us-west-2}}
-    says: ["the region to the boundary's own"]
+    says: ["sets the region to the boundary's own"]
   - set: {model: global.example.model-1}
     says: ["model must not be a global inference profile"]
   - set: {embedding_model: global.example.model-1}
-    says: ["embedding_model must not be a global inference profile"]
+    says: ["embedding_model", "not of an inference profile"]
   - set: {model: "arn:aws:bedrock:us-east-1::foundation-model/example.model-1"}
     says: ["model must be the ID", "not an ARN"]
   - set: {ingest_identities: ["arn:aws:iam::222233334444:role/company/admin"]}

@@ -1,0 +1,2 @@
+# Names that the check for clashes should compare too. The README of tests/ says how.
+also: [vector_bucket_name]
