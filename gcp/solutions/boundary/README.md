@@ -72,10 +72,11 @@ Two more have a condition:
 
 - `storage.admin`, except on the state bucket and what is in it.
 - `resourcemanager.projectIamAdmin`, to grant and remove only `cloudsql.client`,
-  `cloudsql.instanceUser`, `factoryModelUser`, `storage.objectViewer`, `storage.objectUser`,
-  `bigquery.dataEditor`, `bigquery.jobUser`, `logging.logWriter` and `monitoring.metricWriter`. An
-  item whose workload needs another role adds it here in the same change. Google probably allows ten
-  at most in one condition.
+  `cloudsql.instanceUser`, `factoryModelUser`, `bigquery.dataEditor`, `bigquery.jobUser`,
+  `logging.logWriter`, `monitoring.metricWriter`, `container.defaultNodeServiceAccount` and
+  `container.developer`. An item whose workload needs another role adds it here in the same change.
+  Google probably allows ten at most in one condition. No role that reads storage is on the list: on
+  the project it would read the state too, so an item grants it on its own bucket.
 
 On the network's host project it has `compute.networkUser` on each subnet, and nothing else.
 
@@ -142,8 +143,9 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   `factoryModelUser` could read private buckets it has no access to, the state bucket included. A
   call that writes its output to a bucket may have the same flaw.
 - **Give the nine roles to anyone**, outsiders too: the condition checks the role, not who gets it.
-  `storage.objectViewer` on the project includes the state. The organization policy
-  `iam.allowedPolicyMemberDomains` limits who can be given access.
+  `container.developer` lets its holder run anything in every GKE cluster of the project, as any
+  workload there. The organization policy `iam.allowedPolicyMemberDomains` limits who can be given
+  access.
 - **Share what the project holds**: buckets, datasets, services, and disks, snapshots and images with
   all the data on them. The same organization policy limits who with.
 - **Leave access behind.** Whatever it granted to outsiders stays after `deploy_subject` changes, or
@@ -176,7 +178,10 @@ The tests use a simulated provider. Known from documentation, secondary sources 
   can read and write.
 - That the four permissions of `factoryEndpointUser` are what an endpoint needs, and that Google
   accepts them in a custom role.
-- What Google's roles hold. It can change them at any time.
+- What Google's roles hold. It can change them at any time. By search results and memory,
+  `container.defaultNodeServiceAccount` writes logs, metrics and their metadata and reads metrics,
+  and `container.developer` works on the objects inside clusters, their secrets included, but can't
+  change a cluster or an access rule of the project. Look both up before a release.
 - That `storage.admin` can make HMAC keys for any service account of the project, `factory-deploy`
   included. Where `identity_keys` is `allowed`, such a key would reach the state objects from
   anywhere, without GitHub. Where it is `denied`, Google refuses those keys.

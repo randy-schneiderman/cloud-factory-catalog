@@ -21,17 +21,19 @@ locals {
     "roles/serviceusage.serviceUsageAdmin",
   ]
 
-  # What it may grant on the project, to itself too. So never a role that could do any of the above.
+  # What it may grant on the project, to itself too. So never a role that could do any of the above,
+  # or one that reads storage: on the project it would read the state too. Items grant those on their
+  # own bucket.
   grantable_roles = [
     "roles/cloudsql.client",
     "roles/cloudsql.instanceUser",
     local.model_role,
-    "roles/storage.objectViewer",
-    "roles/storage.objectUser",
     "roles/bigquery.dataEditor",
     "roles/bigquery.jobUser",
     "roles/logging.logWriter",
     "roles/monitoring.metricWriter",
+    "roles/container.defaultNodeServiceAccount",
+    "roles/container.developer",
   ]
 
   # Spelled out, so that the condition is known before the role is made.

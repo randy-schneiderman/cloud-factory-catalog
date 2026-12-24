@@ -262,9 +262,9 @@ run "grants" {
       google_project_iam_member.grants.condition[0].expression == join("", [
         "api.getAttribute(\"iam.googleapis.com/modifiedGrantsByRole\", []).hasOnly([",
         "\"roles/cloudsql.client\", \"roles/cloudsql.instanceUser\", \"projects/acme-orders-dev/roles/factoryModelUser\", ",
-        "\"roles/storage.objectViewer\", \"roles/storage.objectUser\", ",
         "\"roles/bigquery.dataEditor\", \"roles/bigquery.jobUser\", ",
-        "\"roles/logging.logWriter\", \"roles/monitoring.metricWriter\"])",
+        "\"roles/logging.logWriter\", \"roles/monitoring.metricWriter\", ",
+        "\"roles/container.defaultNodeServiceAccount\", \"roles/container.developer\"])",
     ]))
     error_message = "it may grant or remove these nine roles and no other"
   }
