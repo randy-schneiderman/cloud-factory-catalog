@@ -25,7 +25,7 @@ settings:
   properties:
     name:
       type: string
-      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: the run fails, or what runs under the old name is removed."
       pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
       default: "cluster"
     namespace:

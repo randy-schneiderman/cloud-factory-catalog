@@ -9,7 +9,7 @@ variable "context" {
 }
 
 variable "name" {
-  description = "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+  description = "Name of this use, which keeps its resources apart from those of another use. Never change it later: the run fails, or what runs under the old name is removed."
   type        = string
   default     = "vm"
 
@@ -65,7 +65,7 @@ variable "snapshot_days" {
 }
 
 variable "cloud_init" {
-  description = "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+  description = "Script (#!) or cloud-config (#cloud-config) that sets the machine up when it is first made. Later changes do nothing, but it may run again on a machine restored from a backup, so make it safe to repeat. Never put a secret in it: whoever can see the machine can read it."
   type        = string
   default     = null
 

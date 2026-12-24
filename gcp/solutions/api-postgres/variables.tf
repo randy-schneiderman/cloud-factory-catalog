@@ -10,7 +10,7 @@ variable "context" {
 }
 
 variable "name" {
-  description = "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+  description = "Name of this use, which keeps its resources apart from those of another use. Never change it later: the run fails, or what runs under the old name is removed."
   type        = string
   default     = "api"
 

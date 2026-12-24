@@ -22,6 +22,9 @@ An item may use items of a lower tier only. Clouds are spelled `azure`, `aws` an
 
 Three solutions on each cloud are for the factory alone: `foundation`, `account` and `boundary`.
 
+What there is on [AWS](aws/README.md), [Azure](azure/README.md) and [GCP](gcp/README.md): each page lists
+the items, what holds for all of them, and **what a live test must prove before anyone relies on them**.
+
 ## Run the tests
 
 You need:
