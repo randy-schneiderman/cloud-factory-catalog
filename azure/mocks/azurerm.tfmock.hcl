@@ -96,3 +96,33 @@ mock_resource "azurerm_policy_definition" {
     id = "/providers/Microsoft.Management/managementGroups/acme-mock/providers/Microsoft.Authorization/policyDefinitions/mock"
   }
 }
+
+mock_resource "azurerm_container_app_environment" {
+  defaults = {
+    id                = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.App/managedEnvironments/mock"
+    default_domain    = "mock-00000000.eastus.azurecontainerapps.io"
+    static_ip_address = "10.20.1.4"
+  }
+}
+
+mock_resource "azurerm_container_app" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.App/containerApps/mock"
+    ingress = {
+      fqdn = "api.mock-00000000.eastus.azurecontainerapps.io"
+    }
+  }
+}
+
+mock_resource "azurerm_postgresql_flexible_server" {
+  defaults = {
+    id   = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.DBforPostgreSQL/flexibleServers/mockserver"
+    fqdn = "mockserver.postgres.database.azure.com"
+  }
+}
+
+mock_resource "azurerm_private_dns_zone" {
+  defaults = {
+    id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Network/privateDnsZones/mock"
+  }
+}

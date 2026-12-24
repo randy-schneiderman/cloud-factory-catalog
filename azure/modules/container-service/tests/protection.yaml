@@ -1,0 +1,11 @@
+resources:
+  - azurerm_container_app_environment.this
+  - azurerm_container_app.this
+  - azurerm_private_dns_zone.this
+  - azurerm_private_dns_a_record.apps
+  - azurerm_private_dns_zone_virtual_network_link.this
+  - module.app_name
+  - module.environment_name
+  - module.managed_group_name
+# A subnet takes one environment at a time, so the old one goes first.
+no_create_before_destroy: [azurerm_container_app_environment.this]

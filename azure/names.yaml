@@ -1,0 +1,5 @@
+# These names only have to be unique inside another resource.
+nested:
+  azurerm_postgresql_flexible_server_configuration: the server
+  azurerm_postgresql_flexible_server_database: the server
+  azurerm_private_dns_a_record: the zone, whose own name is unique
