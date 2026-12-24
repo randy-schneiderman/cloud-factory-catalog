@@ -266,6 +266,25 @@ resource "azurerm_storage_container" "documents" {
   ]
 }
 
+# Refuses a change that would replace the documents' account or container: a new name or region would
+# otherwise delete all that can be deleted before Azure's policy stops at the container. It is made after
+# the container, so a first run that fails leaves those settings free to change. When the item is taken
+# out, Terraform no longer sees prevent_destroy and the removal goes on as before.
+resource "terraform_data" "documents" {
+  triggers_replace = {
+    resource_group_name  = module.group_name.value
+    location             = var.context.boundary.region
+    storage_account_name = module.documents.name
+    container_name       = azurerm_storage_container.documents.name
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [azurerm_storage_container.documents]
+}
+
 # All the app may do, each on this item's own resource. It reads documents and never changes them.
 # The index role is boundary's own: it makes and removes indexes, and leaves the service as it is.
 resource "azurerm_role_assignment" "app" {

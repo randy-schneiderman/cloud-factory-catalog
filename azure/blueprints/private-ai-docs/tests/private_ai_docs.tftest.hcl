@@ -38,6 +38,21 @@ run "defaults" {
   }
 
   assert {
+    condition     = length(azurerm_cognitive_account.this.identity) == 0 && length(azurerm_search_service.this.identity) == 0
+    error_message = "neither Azure OpenAI nor search has an identity that could be given rights"
+  }
+
+  assert {
+    condition = jsonencode(terraform_data.documents.triggers_replace) == jsonencode({
+      resource_group_name  = "acme-orders-dev-docs"
+      location             = "eastus"
+      storage_account_name = module.documents.name
+      container_name       = "documents"
+    })
+    error_message = "a change that would replace the documents' account or container replaces the guard, which refuses"
+  }
+
+  assert {
     condition = (azurerm_search_service.this.local_authentication_enabled == false &&
       azurerm_search_service.this.public_network_access_enabled == false &&
     azurerm_search_service.this.network_rule_bypass_option == "None")
@@ -136,6 +151,8 @@ run "defaults" {
 
 # Every setting with a value that is no default. What reaches the modules is for tests/wiring.yaml.
 run "wiring" {
+  state_key = "wiring" # another name: the guard would refuse it over the first run's
+
   variables {
     name              = "one"
     image             = "acmeorders.azurecr.io/docs:2"
@@ -165,6 +182,16 @@ run "wiring" {
     condition = (azurerm_resource_group.this.name == "acme-orders-dev-one" &&
     startswith(azurerm_cognitive_account.this.name, "acme-orders-dev-one-") && startswith(azurerm_search_service.this.name, "acme-orders-dev-one-"))
     error_message = "name must keep two uses apart"
+  }
+
+  assert {
+    condition = jsonencode(terraform_data.documents.triggers_replace) == jsonencode({
+      resource_group_name  = "acme-orders-dev-one"
+      location             = "eastus"
+      storage_account_name = module.documents.name
+      container_name       = "documents"
+    })
+    error_message = "a change that would replace the documents' account or container replaces the guard, which refuses"
   }
 
   assert {
@@ -238,12 +265,13 @@ run "registry_elsewhere" {
 
 # A long pattern, with what a search service's name may not hold, and Azure's IDs in either case.
 run "long_name" {
-  command = plan
+  command   = plan
+  state_key = "long_name"
 
   variables {
     name = "a--very-long-name-22"
     context = {
-      boundary = { cloud = "azure", id = "acme-orders-prod", cloud_id = "AbCdEf00-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
+      boundary = { cloud = "azure", id = "acme-orders-prod", cloud_id = "AbCdEf00-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "westeurope" }
       naming   = { pattern = "Acme-Orders-And-Fulfilment-Platform--Wholesale-{resource}" }
       tags     = { app = "orders" }
       network = {
@@ -274,6 +302,13 @@ run "long_name" {
   assert {
     condition     = azurerm_role_assignment.app["index"].role_definition_name == "factory-search-index-acme-orders-prod"
     error_message = "the index role must be the one this boundary made"
+  }
+
+  assert {
+    condition = (terraform_data.documents.triggers_replace.location == "westeurope" &&
+      terraform_data.documents.triggers_replace.resource_group_name == azurerm_resource_group.this.name &&
+    terraform_data.documents.triggers_replace.storage_account_name == module.documents.name)
+    error_message = "the guard must follow the region and the names"
   }
 }
 

@@ -137,8 +137,9 @@ Azure storage library.
 - **Never log prompts, answers or document text**: whoever reads the logs reads them.
 - The item sets no diagnostic logs; the deploy identity cannot. The app's output is kept only once the platform
   team adds a setting to its environment. Azure's activity log records changes to the resources.
-- **Azure OpenAI may store prompts and answers for up to 30 days to watch for abuse**, and Microsoft staff may look
-  at flagged ones, unless Microsoft exempts the company (from a web search; Microsoft's own page was not reachable).
+- **Azure OpenAI may store prompts and answers to watch for abuse**, and Microsoft staff may look at flagged ones,
+  unless Microsoft exempts the company (from a web search; Microsoft's own page was not reachable). The period,
+  30 days by that search, is not confirmed: ask Microsoft.
 - Some ways of calling the models also keep what was sent, such as the Responses API unless `store` is false (from
   memory).
 - The provider puts the search service's admin keys in the Terraform state. They do not work while key sign-in is
@@ -154,7 +155,9 @@ Azure storage library.
 - **The boundary may need an exception for `public_ip`**, as for every
   [Container Apps environment](../../modules/container-service/README.md). Not tried live.
 - A private image, also from a registry in another subscription, works as in
-  [`api-postgres`](../../solutions/api-postgres/README.md#a-private-image).
+  [`api-postgres`](../../solutions/api-postgres/README.md#a-private-image). The public image released first there
+  runs as this app, with its rights on the models, the search service and the documents: use only an image you
+  trust, and load no documents until your own image runs.
 - A failed first run, and whether a new version serves: as in
   [`api-postgres`](../../solutions/api-postgres/README.md#when-a-deployment-fails). The app has four minutes to
   answer `health_path`, which must not call a model or the index. A new role takes some minutes to work.
@@ -163,7 +166,8 @@ Azure storage library.
 
 | Setting | What a change does |
 |---|---|
-| `name` | **never change it.** It would mean new, empty resources |
+| `name` | **never change it: the plan is refused**, as it would replace the documents' account. Two uses whose names differ only in hyphens get the same storage account name: the second fails as "name taken" (from the names, not run) |
+| the boundary's region | **the plan is refused**, for the same reason. The guard exists once a run has made the container `documents` |
 | `image`, `port`, `health_path`, `variables`, `registry` | a new revision of the app |
 | `model`, `embedding_model`, `model_version` | see [Models](#models) |
 | `size` | a new revision of the app, the deployments' capacity and the search service, in place |
@@ -177,7 +181,7 @@ Azure storage library.
 the search service with its index and the roles, then fails at the container `documents`: the account's policies
 refuse to delete it. The documents, their account and its private endpoint, and the app's identity are kept.
 
-- **After a mistake:** put the item back and run. The same identity gets its roles again, and the app indexes the
+- **After a mistake:** put the item back, with the same `name`, and run. The same identity gets its roles again, and the app indexes the
   documents into a new index.
 - **On purpose:** the platform team copies the documents if they are wanted, exempts that one storage account from
   the two keep policies, and the pipeline runs again. Or it deletes the account itself and then the pipeline runs.

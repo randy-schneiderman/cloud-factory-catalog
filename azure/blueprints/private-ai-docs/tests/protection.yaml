@@ -19,9 +19,16 @@ resources:
   - module.identity
   - module.service
   - time_sleep.pull_right
+  - terraform_data.documents
+# The guard, not the container: one that Azure failed to make must be made again.
+prevent_destroy: [terraform_data.documents]
 # A new model is deployed, and the app moved to it, before the old one goes.
 create_before_destroy: [azurerm_cognitive_deployment.chat, azurerm_cognitive_deployment.embedding]
 depends_on:
+  # The wait starts once the grant is made.
+  time_sleep.pull_right: [module.identity]
+  # Made once the container is, so that a first run that fails leaves the name free to change.
+  terraform_data.documents: [azurerm_storage_container.documents]
   # The account's policy refuses to delete the container, so a removal stops there and keeps these.
   azurerm_storage_container.documents:
     - azurerm_resource_group.this
