@@ -1,0 +1,47 @@
+# Every resource and module call: one more grant would not be seen by the tests.
+resources:
+  - module.ingest_policy_name
+  - module.documents
+  - module.postgres
+  - module.service
+  - aws_iam_policy.ingest
+  - aws_iam_role_policy_attachment.ingest
+# A grant made again is the same grant.
+no_create_before_destroy: [aws_iam_role_policy_attachment.ingest]
+depends_on:
+  # A removal by mistake stops at the database's protection, before the bucket loses its versioning
+  # and its own protection.
+  module.postgres: [module.documents]
+  # The app's own role may be named: it must exist first, and lose the grant before it goes.
+  aws_iam_role_policy_attachment.ingest: [module.service]
+refusals:
+  - set: {variables: {DATABASE_HOST: x}}
+    says: ["must not set DATABASE_HOST"]
+  - set: {variables: {AWS_REGION: us-west-2}}
+    says: ["must not set AWS_DEFAULT_REGION, AWS_REGION or EMBEDDING_MODEL"]
+  - set: {variables: {EMBEDDING_MODEL: x}}
+    says: ["this item sets them"]
+  - set: {variables: {AWS_DEFAULT_REGION: us-west-2}}
+    says: ["the region to the boundary's own"]
+  - set: {model: global.example.model-1}
+    says: ["model must not be a global inference profile"]
+  - set: {embedding_model: global.example.model-1}
+    says: ["embedding_model must not be a global inference profile"]
+  - set: {model: "arn:aws:bedrock:us-east-1::foundation-model/example.model-1"}
+    says: ["model must be the ID", "not an ARN"]
+  - set: {ingest_identities: ["arn:aws:iam::222233334444:role/company/admin"]}
+    says: ["ingest_identities", "Refused: arn:aws:iam::222233334444:role/company/admin"]
+  - set: {ingest_identities: ["arn:aws:iam::111122223333:role/sync"]}
+    says: ["this boundary's own account", "Refused: arn:aws:iam::111122223333:role/sync"]
+  - set: {client_cidrs: [0.0.0.0/0]}
+    says: ["client_cidrs", "Refused: 0.0.0.0/0"]
+  - set: {hostname: docs.acme.example}
+    says: ["go together", "certificate_arn is missing"]
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}
+        guardrails: {}
+    says: ["The service docs", "needs subnets in two zones"]

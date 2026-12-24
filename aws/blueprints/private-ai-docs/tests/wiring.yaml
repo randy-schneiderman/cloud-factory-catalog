@@ -1,0 +1,73 @@
+# Left alone, the app and the database are small.
+- run: nobody_by_default
+  expect:
+    module.service.aws_ecs_task_definition.this:
+      cpu: "512"
+      memory: "1024"
+    module.postgres.aws_db_instance.this:
+      instance_class: db.t4g.small
+      backup_retention_period: 7
+      multi_az: false
+- run: settings_arrive
+  expect:
+    module.documents.aws_s3_bucket.this:
+      bucket: acme-orders-dev-one-documents-222233334444
+    # Unfinished uploads and old versions. No document expires or is archived.
+    module.documents.aws_s3_bucket_lifecycle_configuration.this:
+      rule: [{expiration: [], transition: []}]
+    module.service.aws_ecs_task_definition.this:
+      family: acme-orders-dev-one
+      cpu: "2048"
+      container_definitions:
+        json:
+          - image: registry.example.com/docs:2
+            portMappings: [{containerPort: 3000}]
+            environment:
+              - {name: AWS_DEFAULT_REGION, value: eu-west-1}
+              - {name: AWS_REGION, value: eu-west-1}
+              - {name: DATABASE_AUTH, value: secret}
+              - {name: DATABASE_HOST, value: db.example.internal}
+              - {name: DATABASE_NAME, value: app}
+              - {name: DATABASE_SECRET, value: "arn:aws:secretsmanager:eu-west-1:222233334444:secret:rds!db-one"}
+              - {name: DATABASE_USER, value: app}
+              - {name: DOCUMENTS_STORAGE, value: acme-orders-dev-one-documents-222233334444}
+              - {name: EMBEDDING_MODEL, value: example.embedding-3}
+              - {name: LOG_LEVEL, value: debug}
+              - {name: MODEL, value: "eu.example.model-2:0"}
+              - {name: SEARCH_ENDPOINT, value: db.example.internal}
+    module.service.aws_lb_target_group.this:
+      health_check: [{path: /up}]
+    module.service.aws_lb_listener.this["HTTPS"]:
+      port: 443
+      certificate_arn: arn:aws:acm:eu-west-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000
+    module.service.aws_vpc_security_group_ingress_rule.client["10.20.0.0/16"]:
+      security_group_id: sg-01b00000000000000
+      cidr_ipv4: 10.20.0.0/16
+    # The role the app runs as gets exactly these seven statements.
+    module.service.module.task_role.aws_iam_role_policy.this[0]:
+      policy:
+        json:
+          Statement:
+            - Action: ["secretsmanager:GetSecretValue"]
+              Resource: ["arn:aws:secretsmanager:eu-west-1:222233334444:secret:rds!db-one"]
+            - Action: ["s3:ListBucket"]
+              Resource: ["arn:aws:s3:::acme-orders-dev-one-documents-222233334444"]
+            - Action: ["s3:GetObject"]
+              Resource: ["arn:aws:s3:::acme-orders-dev-one-documents-222233334444/*"]
+            - Resource:
+                - arn:aws:bedrock:eu-west-1::foundation-model/eu.example.model-2:0
+                - arn:aws:bedrock:eu-west-1:222233334444:inference-profile/eu.example.model-2:0
+            - Resource: ["arn:aws:bedrock:eu-west-1::foundation-model/example.model-2:0"]
+            - Resource:
+                - arn:aws:bedrock:eu-west-1::foundation-model/example.embedding-3
+                - arn:aws:bedrock:eu-west-1:222233334444:inference-profile/example.embedding-3
+            - Resource: ["arn:aws:bedrock:eu-west-1::foundation-model/embedding-3"]
+    module.postgres.aws_db_instance.this:
+      identifier: acme-orders-dev-one
+      instance_class: db.m7g.xlarge
+      backup_retention_period: 7
+      multi_az: false
+    module.postgres.aws_vpc_security_group_ingress_rule.client:
+      referenced_security_group_id: sg-0c11e47000000000a
+  # No managed policy, which would give the app more than the list above.
+  absent: [module.service.module.task_role.aws_iam_role_policy_attachment.this]

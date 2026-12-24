@@ -1,0 +1,102 @@
+schema: catalog-item/v1
+item: aws/private-ai-docs
+tier: blueprint
+version: 0.1.0
+fits: "An app that answers questions about your own documents with Amazon Bedrock models, on the company network only. You bring the app: its image reads, embeds and searches them and prompts the model. It gets a private S3 bucket, a Postgres database for the search index and the right to call your models"
+needs_network: true
+notes:
+  - "You bring the app: its image reads, embeds and searches the documents and prompts the model. It is for linux/amd64, public or in ECR, with a new tag or digest per release. health_path answers 200-299 without sign-in within about 2 minutes and must not call a model or the database, or the run fails."
+  - "The app gets DATABASE_HOST, DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=secret, DATABASE_SECRET, SEARCH_ENDPOINT (= DATABASE_HOST), DOCUMENTS_STORAGE, MODEL, EMBEDDING_MODEL, AWS_REGION and AWS_DEFAULT_REGION. Do not set these in variables."
+  - "model and embedding_model: an ID the boundary's region serves, or a regional profile (us., eu.), which works only if the company allows each region that aws bedrock get-inference-profile --inference-profile-identifier <id> lists. Global ones are refused. So check the default embedding_model."
+  - "Before first use the platform team enables Anthropic's and other AWS Marketplace models, once per account (Anthropic also needs a use case form). Amazon's need neither. Call bedrock-runtime Converse or InvokeModel as the app's role. On 429 retry later. Models are retired: then change the setting."
+  - "The app only reads the bucket DOCUMENTS_STORAGE. It starts empty: only ingest_identities load it, and they read, add, replace and delete. Each is the ARN, arn:aws:iam::<account>:role/<name>, of an existing role of this account that a factory item made, such as a service_identity. No people."
+  - "The app runs CREATE EXTENSION IF NOT EXISTS vector and makes its tables; the default embedding model gives 1024 dimensions. Nothing announces new documents: list the bucket now and then, and drop deleted ones. Backups last 7 days, no standby: keep only what the documents can rebuild."
+  - "DATABASE_SECRET is the ARN of a secret, JSON with username and password: read it with an AWS SDK. The password changes every 7 days, so read it again when sign-in fails. Port 5432 with TLS."
+  - "Everything in the company's shared subnets and client_cidrs can call the app: it needs its own sign-in and must check who may see which document. Whoever controls the app's pipeline reaches documents and database too. HTTP until certificate_arn and hostname are set and DNS points there."
+  - "Never log prompts, answers or document text: everyone with read access to the account reads logs. Use bound parameters: the database's log can quote a bad value, though not the failed statement. Some models keep or share prompts: ask the platform team to set Bedrock's data retention to none."
+  - "The network team provides subnets in two zones with a way, by NAT or VPC endpoints, to bedrock-runtime, secretsmanager, logs, S3 and the image registry (ecr.api and ecr.dkr). Without it no container starts, or its calls time out."
+  - "Tokens are billed and nothing here caps them: limit answer length and ask the platform team for a budget alert. Take a role out of ingest_identities, in an earlier run, before that role is removed."
+  - "Never change name: the run deletes the app, then fails at the old database. Changing size restarts the database. Ask the platform team before you remove the item, or the run deletes the app and stops at the protected database."
+uses: [aws/container-service@0.1.0, aws/names@0.1.0, aws/object-store@0.1.0, aws/postgres@0.1.0]
+outputs: [url, documents_storage, service_identity]
+settings:
+  type: object
+  additionalProperties: false
+  required: [image, model]
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "docs"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    model:
+      type: string
+      description: "aws only: ID of the Bedrock model that answers, such as amazon.nova-lite-v1:0, or of a regional inference profile, such as us.amazon.nova-lite-v1:0. A profile is refused unless the company's allowed regions hold every region it uses; global profiles always are."
+      pattern: "^[a-z0-9.:-]{1,128}$"
+      not: {type: string, pattern: "^global[.]"}
+    embedding_model:
+      type: string
+      description: "aws only: ID of the Bedrock model that makes the search index, or of a regional inference profile, as for model. Changing it means embedding every document again."
+      pattern: "^[a-z0-9.:-]{1,128}$"
+      not: {type: string, pattern: "^global[.]"}
+      default: "amazon.titan-embed-text-v2:0"
+    ingest_identities:
+      type: array
+      description: "aws only: ARNs of IAM roles in this account that may read, add, replace and delete documents. Each must exist and carry the factory's permissions boundary, as the roles of factory items do."
+      items: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]{1,64}$", not: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[Ff][Aa][Cc][Tt][Oo][Rr][Yy]"}}
+      default: []
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    certificate_arn:
+      type: string
+      description: "aws only: ARN of an ACM certificate, in this account and region, for HTTPS; needs hostname. Without it, traffic to the load balancer is unencrypted HTTP."
+      pattern: "^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+    hostname:
+      type: string
+      description: "aws only: DNS name that the certificate covers; needs certificate_arn. Your network or DNS team points it at the load balancer."
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+    client_cidrs:
+      type: array
+      description: "aws only: private IPv4 ranges that may call the app, beside the network's own subnets."
+      items:
+        type: string
+        pattern: "^(10[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])|192[.]168[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])|100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[0-9]|2[0-9]|3[0-2]))$"
+      default: []
