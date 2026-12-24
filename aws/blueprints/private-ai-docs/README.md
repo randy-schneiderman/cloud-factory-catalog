@@ -149,7 +149,8 @@ removed since the last one.
 - A new or changed document is found within about an hour, plus the time to index it. The first sync of many
   documents takes much longer.
 - A start that fails, for example because another use started a sync in the same 10 seconds (AWS takes one a
-  region) or one is still going, is tried again, up to 5 times in 30 minutes. Then the next hour's takes over.
+  region) or one is still going, should be tried again, up to 5 times in 30
+  minutes (not proven live). Then the next hour's takes over.
 - **A removed document is still found until a sync has succeeded**, with its text.
 - Nobody is told that a sync failed, and this version has no alarm. Anyone with the factory's read access can look:
 

@@ -264,7 +264,7 @@ run "knowledge_base" {
   }
 
   assert {
-    condition     = aws_scheduler_schedule.sync.schedule_expression == "rate(1 hour)" && aws_scheduler_schedule.sync.target[0].arn == "arn:aws:scheduler:::aws-sdk:bedrockagent:startIngestionJob" && aws_scheduler_schedule.sync.target[0].role_arn == "arn:aws:iam::222233334444:role/sync" && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" }) && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" })
+    condition     = aws_scheduler_schedule.sync.schedule_expression == "rate(1 hour)" && aws_scheduler_schedule.sync.target[0].arn == "arn:aws:scheduler:::aws-sdk:bedrockagent:startIngestionJob" && aws_scheduler_schedule.sync.target[0].role_arn == "arn:aws:iam::222233334444:role/sync" && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" })
     error_message = "every hour the documents are indexed"
   }
 
