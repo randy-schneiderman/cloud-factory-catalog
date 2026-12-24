@@ -48,6 +48,10 @@ Built from [`container-service`](../../modules/container-service/README.md),
 - Try again if the first sign-in is refused: a new right can take minutes to work.
 - Make its own tables. The database is empty, and only the app can sign in to it. The app has Cloud
   SQL's highest role there, and can probably make users with a password: don't.
+- Handle database errors itself. The database's log, which everyone who may read the project can read,
+  holds neither the failed statement nor the details; the driver gives the app both. The message can still
+  quote a bad value, so send values as bound parameters, never written into the SQL.
+  [Finding errors](../../modules/postgres/README.md#finding-errors) says more.
 - Come as an image for `linux/amd64`, in Artifact Registry or public on Docker Hub. For a repository in
   another project, its owner grants Cloud Run's service agent `roles/artifactregistry.reader` there.
   Give every release its own tag or digest: a new image under the same tag deploys nothing.

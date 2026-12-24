@@ -54,6 +54,18 @@ resource "google_sql_database_instance" "this" {
       value = "on"
     }
 
+    # Everyone who may read the project reads the log. So it holds neither the text of a failed
+    # statement nor the DETAIL of an error, which can quote a row.
+    database_flags {
+      name  = "log_min_error_statement"
+      value = "panic"
+    }
+
+    database_flags {
+      name  = "log_error_verbosity"
+      value = "terse"
+    }
+
     ip_configuration {
       ipv4_enabled = false
       ssl_mode     = "ENCRYPTED_ONLY"

@@ -79,7 +79,7 @@ run "sign_in" {
   }
 
   assert {
-    condition     = tomap({ for flag in one(google_sql_database_instance.this.settings).database_flags : flag.name => flag.value }) == tomap({ "cloudsql.iam_authentication" = "on" })
+    condition     = { for flag in one(google_sql_database_instance.this.settings).database_flags : flag.name => flag.value }["cloudsql.iam_authentication"] == "on"
     error_message = "IAM sign-in must be on"
   }
 
@@ -97,6 +97,20 @@ run "sign_in" {
   assert {
     condition     = google_sql_user.this.database_roles == tolist(["cloudsqlsuperuser"])
     error_message = "the app must be able to make its own tables"
+  }
+}
+
+# Everyone who may read the project reads the database's log.
+run "log_holds_no_data" {
+  command = plan
+
+  assert {
+    condition = tomap({ for flag in one(google_sql_database_instance.this.settings).database_flags : flag.name => flag.value }) == tomap({
+      "cloudsql.iam_authentication" = "on"
+      "log_error_verbosity"         = "terse"
+      "log_min_error_statement"     = "panic"
+    })
+    error_message = "the log may hold neither the text of a failed statement nor the DETAIL of an error, and no other flag may be set"
   }
 }
 

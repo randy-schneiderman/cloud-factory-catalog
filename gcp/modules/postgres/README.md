@@ -30,6 +30,8 @@ Outputs: `host` (the address; the port is 5432), `database` (`app`) and `user`.
 - **Backups** are daily and stay in the boundary's region. `backup_days + 1` of them are kept.
   Going back to any moment works for the last 7 days only, whatever `backup_days` is: this edition
   keeps no more.
+- **The database's log holds no failed statement and no error detail**, since everyone who may read the
+  project reads it. See [Finding errors](#finding-errors).
 - The boundary's tags are set as labels here: the provider's default labels do not reach Cloud SQL.
 - It enables the Cloud SQL, Compute Engine, Resource Manager and Service Directory APIs and leaves
   them on at destroy.
@@ -58,6 +60,23 @@ connector or the Auth Proxy: those need the instance's connection name, a DNS na
 
 **Who can reach port 5432:** everyone whose traffic the company's network lets through to the
 subnet. No firewall rule is made here. TLS and the IAM sign-in are what keeps others out.
+
+## Finding errors
+
+PostgreSQL would log a failed statement with its text, and details that can quote a row. Two flags stop
+that: `log_min_error_statement` = `panic` and `log_error_verbosity` = `terse`.
+
+- **What you lose:** the log shows that an error happened and its message, such as `duplicate key value
+  violates unique constraint "orders_pkey"`, but not which statement failed, nor the detail, hint or
+  context.
+- **Where to look instead:** the database still sends all of it to the app, through its driver. Handle
+  the error there. If the app logs it, leave out the statement, the detail and any value: the same
+  people read the app's log.
+- **The message itself can still quote a value**, as in `invalid input syntax for type integer: "..."`.
+  A syntax error quotes a piece of the statement. So send values as bound parameters, apart from the
+  SQL, and never write them into it. Check them in the app first.
+
+Security scanners may report both flags, since they prefer fuller logs.
 
 ## Removing a database on purpose
 
@@ -162,6 +181,9 @@ secondary sources or memory only:
 - Signing in with a token over a direct connection, the token's scope, and what the certificate names.
 - That Cloud SQL gives an IAM user `cloudsqlsuperuser` when it is made.
 - That `vector` and `pg_trgm` need no database flag.
+- That the two log flags keep statements and details out of the log. Google's list of flags has both,
+  with these values and without a restart, as search results quote it. Another Google page leaves
+  `panic` out of the values.
 - That deleting the instance makes the last backup, and where that is stored.
 - What `cloudsqlsuperuser` can do, such as making users with a password.
 - APIs, service accounts and grants take a while to work everywhere. A first apply can fail and

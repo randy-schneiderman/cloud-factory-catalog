@@ -8,7 +8,7 @@ notes:
   - "The app gets DATABASE_HOST (the port is 5432), DATABASE_NAME, DATABASE_USER and DATABASE_AUTH=iam. Do not set these in variables, nor PORT and the K_ names, which Cloud Run sets."
   - "There is no database password. With Google's client library, get an access token for the app's own service account and use it as the password for DATABASE_USER. Get a fresh one for every new connection: it lasts about an hour."
   - "Connect to DATABASE_HOST over TLS, not through a Cloud SQL connector or the Auth Proxy. Use sslmode=verify-ca with the instance's CA certificate, which the platform team can look up and which is no secret. sslmode=require encrypts but does not check who answers."
-  - "The first sign-in can be refused for some minutes after the first run, so retry. The database starts empty, and only the app can sign in to it: the app makes its own tables and runs its own migrations."
+  - "The first sign-in can be refused for minutes: retry. Only the app can sign in, so it makes its own tables. The database's log leaves out failed statements and details: read errors in the app. Its readers may still see a bad value in a message, so send values as bound parameters, never inside the SQL."
   - "Nobody but the deploy identity can call the API until callers names them. allUsers, allAuthenticatedUsers and whole domains are refused."
   - "A caller must be on the company network and send a Google ID token, made for the output url as its audience, in the header Authorization: Bearer. The network team must make the run.app name resolve to a private way to Google's APIs."
   - "health_path must answer without a sign-in inside the app, within four minutes of starting. Do not let it fail when the database is away: three failures in a row restart the app."
