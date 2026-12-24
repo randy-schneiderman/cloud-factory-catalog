@@ -48,6 +48,9 @@ Built from [`container-service`](../../modules/container-service/README.md),
 - Try again if the first sign-in is refused: a new right can take minutes to work.
 - Make its own tables. The database is empty, and only the app can sign in to it. The app has Cloud
   SQL's highest role there, and can probably make users with a password: don't.
+- Come as an image for `linux/amd64`, in Artifact Registry or public on Docker Hub. For a repository in
+  another project, its owner grants Cloud Run's service agent `roles/artifactregistry.reader` there.
+  Give every release its own tag or digest: a new image under the same tag deploys nothing.
 - Leave `PORT`, `K_SERVICE`, `K_REVISION` and `K_CONFIGURATION` out of `variables`: Cloud Run sets
   them, and the plan refuses them.
 
