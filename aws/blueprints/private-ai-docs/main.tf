@@ -220,7 +220,8 @@ resource "aws_iam_role_policy" "sync" {
 }
 
 # A new role or right takes a while to work everywhere, and AWS tries the role when it makes what uses
-# it. The schedule comes after the knowledge base, so its role has had this wait too.
+# it. The schedule comes after the knowledge base, so its role has had this wait too. That role's right is
+# written only just before the schedule.
 resource "time_sleep" "roles" {
   create_duration = "30s"
   triggers        = { knowledge_base = aws_iam_role_policy.knowledge_base.policy }
@@ -290,7 +291,9 @@ module "schedule_name" {
 }
 
 # Nothing indexes a new document by itself. Each run takes what is new, changed or removed since the
-# last one. A run that finds another still going is dropped, and the next hour's takes over.
+# last one. AWS takes one start per 10 seconds in a region, so two uses made in one run would throttle each
+# other every hour: a failed start is tried again, up to 5 times in half an hour, then left to the next
+# hour. Which errors Scheduler tries again is not proven live.
 resource "aws_scheduler_schedule" "sync" {
   name                = module.schedule_name.value
   description         = "Indexes the documents of ${var.name}."
@@ -309,7 +312,8 @@ resource "aws_scheduler_schedule" "sync" {
     })
 
     retry_policy {
-      maximum_retry_attempts = 0
+      maximum_retry_attempts       = 5
+      maximum_event_age_in_seconds = 1800
     }
   }
 

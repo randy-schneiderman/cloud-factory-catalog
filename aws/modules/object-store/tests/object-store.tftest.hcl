@@ -84,6 +84,17 @@ run "private" {
   }
 }
 
+# A removal that S3 refuses, because the bucket holds something, has taken the bucket's settings off by
+# then. This one stays on.
+run "public_access_block_outlives_a_refused_removal" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_bucket_public_access_block.this.skip_destroy == true
+    error_message = "removing the item must not take the public access block off"
+  }
+}
+
 run "kept_and_encrypted" {
   assert {
     condition     = aws_s3_bucket_versioning.this.versioning_configuration[0].status == "Enabled"

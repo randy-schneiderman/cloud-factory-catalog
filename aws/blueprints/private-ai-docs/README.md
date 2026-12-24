@@ -147,9 +147,11 @@ Nothing in S3 tells Bedrock. **A schedule starts a sync every hour**, which take
 removed since the last one.
 
 - A new or changed document is found within about an hour, plus the time to index it. The first sync of many
-  documents takes much longer, and a run that finds one still going is dropped.
-- **A removed document is still found until the next sync has finished**, with its text.
-- Nothing tells the app or you that a sync failed. Anyone with the factory's read access can look:
+  documents takes much longer.
+- A start that fails, for example because another use started a sync in the same 10 seconds (AWS takes one a
+  region) or one is still going, is tried again, up to 5 times in 30 minutes. Then the next hour's takes over.
+- **A removed document is still found until a sync has succeeded**, with its text.
+- Nobody is told that a sync failed, and this version has no alarm. Anyone with the factory's read access can look:
 
   ```sh
   aws bedrock-agent list-ingestion-jobs --region <region> --knowledge-base-id <SEARCH_ENDPOINT> \
@@ -170,12 +172,19 @@ default, about 300 tokens each. A file `<document>.metadata.json` beside a docum
 It is an S3 Vectors index of 1,024 dimensions, cosine distance, private and encrypted. **The documents are the
 source and the index is made from them again**, so it has no backup and no protection from deletion.
 
+**The search is by meaning only (semantic).** Bedrock offers no `HYBRID` search, which also matches words, on
+S3 Vectors: don't set `overrideSearchType` to it. A part number or a name alone may not find its document.
+
 `embedding_model` must be a model that gives 1,024 dimensions and that the boundary's region serves itself:
 `amazon.titan-embed-text-v2:0`, or for example `cohere.embed-multilingual-v3`, which the platform team must
-[enable first](#model-access-in-a-new-account). One of another size, such as
-`amazon.titan-embed-text-v1` with 1,536, can't work: the plan can't tell, and the knowledge base or its sync
-fails. The boundary's region must have S3 Vectors, Bedrock knowledge bases and the model: check AWS's lists of
-regions before you build.
+[enable first](#model-access-in-a-new-account). The plan refuses `amazon.titan-embed-text-v1` and
+`cohere.embed-v4:0`, which give 1,536. It can't tell the size of another model: with a wrong one the knowledge
+base or its sync fails, and **the app has no search until the setting is put back and a sync is done**.
+
+The boundary's region must have S3 Vectors, Bedrock knowledge bases and the model. AWS announced S3 Vectors in
+31 commercial regions on 31 March 2026 and in the two GovCloud regions in July 2026, and one more in the
+European Sovereign Cloud (search excerpts, checked 24 December 2026). That is not every region: check AWS's
+lists for yours before you build.
 
 ## Who can call the app
 
@@ -260,11 +269,14 @@ Only the documents are worth keeping: everything else is made again from the set
 
 The data source keeps its vectors when it is deleted; they go with the index a moment later.
 
+The schedule starts a sync every hour, and AWS may refuse to delete a data source or knowledge base while one
+runs (a conflict). Run the pipeline again after the sync has finished.
+
 **Without step 2, or by mistake:** the run deletes the app and the index, takes their rights from
 `ingest_identities` and stops at the documents bucket. The documents remain, but the bucket has lost its
-versioning, lifecycle rules, public access block and HTTPS rule by then. The account's own block on public
-storage still holds. Put the item back and run the pipeline: the bucket gets its settings again, and the app
-and an empty index are made, which the next sync fills. The load balancer gets another name.
+versioning, lifecycle rules and HTTPS rule by then. Its public access block stays on. Put the item back and
+run the pipeline: the bucket gets its settings again, and the app and an empty index are made, which the next
+sync fills. The load balancer gets another name.
 
 If a run fails halfway and leaves the vector bucket, its vectors stay, and are billed, until a later run or the
 platform team deletes it.
@@ -272,6 +284,10 @@ platform team deletes it.
 ## Not proven live
 
 The tests use a simulated provider, and no call to AWS was made. Each module's README lists its own.
+
+**Check this first in a real account:** the `_sync` role trusts Scheduler only for the `default` schedule group
+(`aws:SourceArn`). AWS's guide asks for the group's ARN, by search excerpts, but one forum report says such a
+trust was refused. If it is, the run fails at the schedule, or no sync ever starts.
 
 Creating, a second plan with no change, a change of `embedding_model` and removing were tried with the real
 provider against a stand-in for AWS, without the app and the documents bucket. It showed that the provider
@@ -290,11 +306,15 @@ From search excerpts of AWS's documentation:
 - that a knowledge base whose data source is being deleted gets stuck without its role's rights
 - that the schedule can call `StartIngestionJob` this way
 - the sizes of the embedding models
+- that Scheduler's trust names the schedule group
+- that AWS takes one `StartIngestionJob` per 10 seconds and region, that S3 Vectors has no `HYBRID` search, and
+  the regions with S3 Vectors
 
 From memory only:
 
 - the list of file types, the default chunk size and that pictures are not read
-- that Scheduler's trust names the schedule group, and that a `rate` schedule starts at once
+- that a `rate` schedule starts at once
+- which errors of a start Scheduler tries again, and that a removal during a sync can conflict
 - that a knowledge base takes no inference profile for its embedding model
 - that 30 seconds are enough for a new role, and that deleting an index with vectors in it works
 - that the factory's `reader` is refused a search, and can list the sync jobs

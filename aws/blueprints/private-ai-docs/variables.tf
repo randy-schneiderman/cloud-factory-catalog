@@ -58,6 +58,12 @@ variable "embedding_model" {
     condition     = !can(regex("^(global|us|us-gov|eu|apac|au|jp|ca)[.]", var.embedding_model))
     error_message = "embedding_model must be the ID of a model that the boundary's region serves itself, not of an inference profile such as us.… or global.…."
   }
+
+  # Both give 1536 numbers unless told otherwise, which a knowledge base can't do for them here.
+  validation {
+    condition     = !contains(["amazon.titan-embed-text-v1", "cohere.embed-v4:0"], var.embedding_model)
+    error_message = "embedding_model gives 1536 numbers, and the index takes 1024: take a model that gives 1024, such as amazon.titan-embed-text-v2:0."
+  }
 }
 
 variable "ingest_identities" {

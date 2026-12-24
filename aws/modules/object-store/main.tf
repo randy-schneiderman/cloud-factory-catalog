@@ -49,6 +49,10 @@ resource "aws_s3_bucket_public_access_block" "this" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+
+  # A bucket that holds something can't be deleted, but Terraform has removed its settings by then.
+  # This one stays on the bucket; it goes with the bucket.
+  skip_destroy = true
 }
 
 resource "aws_s3_bucket_policy" "this" {

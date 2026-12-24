@@ -24,6 +24,8 @@ Limits:
 - An object deleted by `expire_after_days` becomes an old version, so it is gone 30 days later.
 - With S3's default, objects under 128 KB are not moved to the archive class.
 - A bucket has one lifecycle configuration, and this module owns it. An item must not add another.
-- A bucket that still holds objects or old versions cannot be destroyed.
+- A bucket that still holds objects or old versions cannot be destroyed. By the time S3 refuses,
+  Terraform has taken off the bucket's versioning, lifecycle rules and HTTPS rule. The public access
+  block stays (`skip_destroy`). The next run with the item back in the spec sets the rest again.
 
 S3's behaviour here comes from AWS documentation and is not proven live.

@@ -22,6 +22,8 @@ resources:
   - aws_scheduler_schedule.sync
 # A grant made again is the same grant.
 no_create_before_destroy: [aws_iam_role_policy_attachment.ingest]
+# A data source belongs to one knowledge base, and the provider would move it in place.
+replace_triggered_by: {aws_bedrockagent_data_source.documents: [aws_bedrockagent_knowledge_base.this.id]}
 depends_on:
   # The app's own role may be named: it must exist first, and lose the grant before it goes.
   aws_iam_role_policy_attachment.ingest: [module.service]
@@ -38,6 +40,10 @@ refusals:
     says: ["embedding_model", "not of an inference profile"]
   - set: {variables: {AWS_DEFAULT_REGION: us-west-2}}
     says: ["sets the region to the boundary's own"]
+  - set: {embedding_model: amazon.titan-embed-text-v1}
+    says: ["embedding_model", "1536", "1024"]
+  - set: {embedding_model: "cohere.embed-v4:0"}
+    says: ["embedding_model", "1536", "1024"]
   - set: {model: global.example.model-1}
     says: ["model must not be a global inference profile"]
   - set: {embedding_model: global.example.model-1}

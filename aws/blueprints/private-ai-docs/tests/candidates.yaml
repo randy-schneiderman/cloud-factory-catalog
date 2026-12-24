@@ -65,6 +65,8 @@ model:
 embedding_model:
   - amazon.titan-embed-text-v2:0
   - cohere.embed-multilingual-v3
+  - amazon.titan-embed-text-v1
+  - cohere.embed-v4:0
   - example.us.embed-1
   - us.cohere.embed-v4:0
   - eu.cohere.embed-v4:0

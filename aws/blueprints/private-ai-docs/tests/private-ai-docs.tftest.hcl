@@ -264,8 +264,14 @@ run "knowledge_base" {
   }
 
   assert {
-    condition     = aws_scheduler_schedule.sync.schedule_expression == "rate(1 hour)" && aws_scheduler_schedule.sync.target[0].arn == "arn:aws:scheduler:::aws-sdk:bedrockagent:startIngestionJob" && aws_scheduler_schedule.sync.target[0].role_arn == "arn:aws:iam::222233334444:role/sync" && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" }) && aws_scheduler_schedule.sync.target[0].retry_policy[0].maximum_retry_attempts == 0
-    error_message = "every hour the documents are indexed, and a failed start waits for the next hour"
+    condition     = aws_scheduler_schedule.sync.schedule_expression == "rate(1 hour)" && aws_scheduler_schedule.sync.target[0].arn == "arn:aws:scheduler:::aws-sdk:bedrockagent:startIngestionJob" && aws_scheduler_schedule.sync.target[0].role_arn == "arn:aws:iam::222233334444:role/sync" && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" }) && aws_scheduler_schedule.sync.target[0].input == jsonencode({ DataSourceId = "DS00000001", KnowledgeBaseId = "KB00000001" })
+    error_message = "every hour the documents are indexed"
+  }
+
+  # AWS takes one start per 10 seconds in a region, so two uses made in one run can throttle each other.
+  assert {
+    condition     = aws_scheduler_schedule.sync.target[0].retry_policy[0].maximum_retry_attempts == 5 && aws_scheduler_schedule.sync.target[0].retry_policy[0].maximum_event_age_in_seconds == 1800
+    error_message = "a failed start is tried again, up to 5 times in half an hour"
   }
 }
 
@@ -503,4 +509,25 @@ run "refuses_another_account" {
   }
 
   expect_failures = [var.ingest_identities]
+}
+
+# Both give 1536 numbers unless told otherwise, and the index takes 1024.
+run "embedding_model_of_another_size_titan_v1" {
+  command = plan
+
+  variables {
+    embedding_model = "amazon.titan-embed-text-v1"
+  }
+
+  expect_failures = [var.embedding_model]
+}
+
+run "embedding_model_of_another_size_cohere_v4" {
+  command = plan
+
+  variables {
+    embedding_model = "cohere.embed-v4:0"
+  }
+
+  expect_failures = [var.embedding_model]
 }
