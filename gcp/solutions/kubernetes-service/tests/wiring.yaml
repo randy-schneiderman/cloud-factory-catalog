@@ -1,0 +1,20 @@
+- run: wiring
+  expect:
+    module.nodes.google_service_account.this:
+      account_id: acme-orders-dev-billing-nodes
+      project: acme-orders-dev
+    module.nodes.google_project_iam_member.this["roles/logging.logWriter"]:
+      member: serviceAccount:workload@acme-orders-dev.iam.gserviceaccount.com
+    module.nodes.google_project_iam_member.this["roles/monitoring.metricWriter"]:
+      member: serviceAccount:workload@acme-orders-dev.iam.gserviceaccount.com
+    module.backend.google_storage_bucket.this:
+      name: acme-orders-dev-billing-6c353f
+      location: us-east1
+    google_container_cluster.this:
+      name: acme-orders-dev-billing
+      cluster_autoscaling:
+        - auto_provisioning_defaults:
+            - service_account: workload@acme-orders-dev.iam.gserviceaccount.com
+    google_storage_bucket_iam_member.workload:
+      bucket: acme-orders-dev-billing-6c353f
+      member: principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-orders-dev.svc.id.goog/subject/ns/shop/sa/web

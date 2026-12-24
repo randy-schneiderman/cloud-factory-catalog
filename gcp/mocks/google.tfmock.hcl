@@ -68,3 +68,18 @@ mock_resource "google_cloud_run_v2_service" {
     uri = "https://acme-orders-dev-api-123456789012.us-east1.run.app"
   }
 }
+
+mock_data "google_compute_subnetwork" {
+  defaults = {
+    secondary_ip_range = [
+      { range_name = "pods", ip_cidr_range = "10.40.0.0/14" },
+      { range_name = "services", ip_cidr_range = "10.44.0.0/20" },
+    ]
+  }
+}
+
+mock_resource "google_container_cluster" {
+  defaults = {
+    endpoint = "10.20.0.2"
+  }
+}

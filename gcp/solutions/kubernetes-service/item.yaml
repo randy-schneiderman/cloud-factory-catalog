@@ -1,0 +1,57 @@
+schema: catalog-item/v1
+item: gcp/kubernetes-service
+tier: solution
+version: 0.1.0
+fits: A private Kubernetes cluster (GKE Autopilot) on the company network, with a cloud identity and a bucket for one workload. Deploying into it takes a runner on that network, since GitHub's own runners can't reach it. No public load balancers while public_ip is denied
+needs_network: true
+notes:
+  - "The control plane has a private address only, so GitHub's own runners can't reach it. Whatever runs kubectl or helm needs a runner on the company network, in the cluster's region, with its address range in api_clients."
+  - "On that runner, get access with: gcloud container clusters get-credentials <cluster_name> --region <region> --project <project> --internal-ip."
+  - "Only the deploy identity can change what is in the cluster, and only the factory's deploy workflow can sign in as it. A workflow of your own can't: ask the platform team how to deploy into the cluster before you plan it."
+  - "The item makes no Kubernetes objects. Your app makes the namespace and the service account named in the settings."
+  - "Pods that run as service_account in namespace can read, write and delete objects in the bucket backend_storage. They need no key and no annotation: Google's client library signs in by itself."
+  - "That identity counts for the whole project. If a boundary has two clusters, give each its own namespace or service_account, or each workload can use the other's bucket."
+  - "Before the first run, the network team gives the subnet two secondary ranges for this cluster alone, named in pods_range and services_range, and turns on Private Google Access."
+  - "Nodes have no way to the internet unless the network team offers Cloud NAT, so keep images in Artifact Registry. The registry's owner must let the nodes' service account read that repository."
+  - 'While public_ip is denied, only internal load balancers work: a LoadBalancer Service needs the annotation networking.gke.io/load-balancer-type: "Internal". The network team makes the firewall rules, and a proxy-only subnet for Gateway or Ingress.'
+  - "Google upgrades the control plane and the nodes by itself, at any time of day. Run at least two replicas with a disruption budget."
+  - "Nothing in the cluster is backed up, its volumes included. Keep data in the bucket or a database."
+  - "The cluster is protected: taking the item out, or changing name, subnet, pods_range or services_range, makes the pipeline fail. Ask the platform team first if you want to remove it."
+uses: [gcp/object-store@0.1.0, gcp/workload-identity@0.1.0]
+outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "cluster"
+    namespace:
+      type: string
+      description: "Kubernetes namespace of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "default"
+    service_account:
+      type: string
+      description: "Kubernetes service account of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "app"
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+    pods_range:
+      type: string
+      description: "gcp only: name of the subnet's secondary range for pods. The network team makes it. Never change it later: the cluster would have to be made again."
+      pattern: "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+    services_range:
+      type: string
+      description: "gcp only: name of the subnet's secondary range for Kubernetes services. The network team makes it. Never change it later: the cluster would have to be made again."
+      pattern: "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+    api_clients:
+      type: array
+      items: {type: string, pattern: "^(10([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){3}/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){2}/(1[2-9]|2[0-9]|3[0-2])|192[.]168([.]([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])){2}/(1[6-9]|2[0-9]|3[0-2]))$"}
+      default: []
+      description: "gcp only: private address ranges that may reach the cluster's control plane beside the cluster itself, such as that of your deploy runners, as in 10.8.0.0/24."
+  required: [pods_range, services_range]

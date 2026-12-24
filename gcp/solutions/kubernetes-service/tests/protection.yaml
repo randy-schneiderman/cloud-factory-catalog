@@ -1,0 +1,32 @@
+resources:
+  - google_project_service.this
+  - google_container_cluster.this
+  - google_storage_bucket_iam_member.workload
+  - module.backend
+  - module.cluster_name
+  - module.nodes
+# Made again, a cluster has the same name, and a grant to the same principal is the same grant.
+no_create_before_destroy: [google_container_cluster.this, google_storage_bucket_iam_member.workload]
+depends_on:
+  # So a removal reaches the protected cluster before its nodes' account and the bucket.
+  google_container_cluster.this:
+    - google_project_service.this
+    - data.google_compute_subnetwork.this
+    - module.nodes
+    - module.backend
+  # Google makes the pool of the principal with the project's first cluster.
+  google_storage_bucket_iam_member.workload: [google_container_cluster.this]
+refusals:
+  - set: {pods_range: lost}
+    says: ["no secondary range named lost", "It has: pods, services", "network team"]
+  - set: {services_range: lost}
+    says: ["no secondary range named lost", "It has: pods, services", "network team"]
+  - set: {services_range: pods}
+    says: ["pods_range and services_range must be two different ranges"]
+  - set: {subnet: elsewhere}
+    says: ["in the boundary's region: apps, data."]
+  - set: {api_clients: ["10.8.0.0/24", "0.0.0.0/0"]}
+    says: ["private address ranges", "Refused: 0.0.0.0/0."]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-west1/subnetworks/apps]}}
+    says: ["must have a subnet in the boundary's region"]
