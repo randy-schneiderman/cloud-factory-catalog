@@ -33,8 +33,8 @@ no SSH key and no inbound rule.
 - A daily snapshot policy (Data Lifecycle Manager), a backup vault with its lock, a daily backup plan,
   and a role for each. All roles carry the permissions boundary.
 
-The snapshot policy and the backup plan find the VM by its tag `vm-backup`. Anything else you tag the
-same way is copied too.
+The snapshot policy and the backup plan find the VM by its tag `vm-backup`. Another
+instance with the same tag and value is copied too.
 
 ## Before you use it
 
