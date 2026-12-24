@@ -54,3 +54,10 @@
       subnetwork: projects/acme-network/regions/us-east1/subnetworks/data
   # The app gets no role on the project through its identity: main.tf grants the only one.
   absent: [module.identity.google_project_iam_member.this]
+# What leaving size out gives.
+- run: app_is_told
+  expect:
+    module.postgres.google_sql_database_instance.this:
+      settings: [{tier: db-custom-1-3840}]
+    module.service.google_cloud_run_v2_service.this:
+      template: [{containers: [{resources: [{limits: {cpu: "1", memory: 1Gi}}]}]}]

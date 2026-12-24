@@ -111,7 +111,7 @@ variable "embedding_model" {
 
 # Services only: no person gets write access.
 variable "ingest_identities" {
-  description = "Which services may add, replace and delete documents, as IAM members. Nobody but the deploy identity by default."
+  description = "Which services may read, add, replace and delete documents, as IAM members. Nobody but the deploy identity by default."
   type        = list(string)
   default     = []
 

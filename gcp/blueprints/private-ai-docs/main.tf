@@ -57,7 +57,7 @@ resource "google_storage_bucket_iam_member" "app" {
   member = "serviceAccount:${module.identity.email}"
 }
 
-# Adds, replaces and deletes documents, with no right over the bucket. Old versions and soft delete
+# Reads, adds, replaces and deletes documents, with no right over the bucket. Old versions and soft delete
 # keep what it deletes.
 resource "google_storage_bucket_iam_member" "ingest" {
   for_each = toset(var.ingest_identities)

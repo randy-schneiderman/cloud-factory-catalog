@@ -4,15 +4,15 @@ An app that answers questions about your own documents. The app runs on Cloud Ru
 models. The documents are in a private bucket, and the search index is in PostgreSQL with `pgvector`.
 The app and the database are on the company network only.
 
-The item gives you the parts, not the app: reading documents, making the index and asking the model
-are your container's work.
+**You bring the app.** The item gives you the parts. Reading the documents, embedding and searching
+them and prompting the model are the work of your image.
 
 | Setting | Meaning | Default |
 |---|---|---|
 | `image` | your app's container image | required |
 | `model` | gcp only: ID of the model that answers | required |
 | `embedding_model` | gcp only: ID of the model that makes the index | `gemini-embedding-001` |
-| `ingest_identities` | gcp only: which services may add, replace and delete documents | `[]`: nobody but the deploy identity |
+| `ingest_identities` | gcp only: which services may read, add, replace and delete documents | `[]`: nobody but the deploy identity |
 | `callers` | gcp only: who may call the app | `[]`: nobody but the deploy identity |
 | `name` | keeps two uses in one boundary apart | `docs` |
 | `port` | the port your app listens on | 8080 |
@@ -118,19 +118,29 @@ from a document.
 |---|---|---|
 | this item | nothing | |
 | the app's logs | whatever the app writes, and the URL of each request | **everyone who may read the project**, for 30 days. The logs are stored in `global` unless the company set another place |
-| the database | whatever the app writes | only the app |
+| the documents bucket | the documents, old versions included | the app, each of `ingest_identities`, the deploy identity |
+| the database | the index, which holds the text of the documents, and whatever else the app writes | the app, and the deploy identity, which can run code as the app or export the database |
+| the database's log | the message of an error, which can quote a bad value. Neither the failed statement nor the details | **everyone who may read the project** |
 | Google's cache in memory | parts of prompts, for up to 24 hours. Newer models may also have one on disk | nobody. The platform team can turn it off for the project |
 | Google's watch for abuse | prompts, in some cases, when the company has no invoiced billing account | Google. The company can ask for an exception |
 
 So never log prompts, answers or document text, and never put a question in a URL. The people the
-factory gives read access see logs, but neither the documents nor the database.
+factory gives read access can read the logs, but cannot open the documents or the database.
+
+**Whoever controls the app's pipeline can reach the documents and the database**, since they decide what
+the deploy identity runs. So protect the app's repository as you would the documents.
+
+Send every value to the database as a bound parameter, apart from the SQL, and never write it into the
+statement: a syntax error quotes a piece of the statement in the log. The driver gives the app the whole
+error. [Finding errors](../../modules/postgres/README.md#finding-errors) says more.
 
 The model's answers can repeat anything the app gives it. A document can also hold text that is meant
 to steer the model, so do not let an answer decide what the app may do.
 
 ## Documents
 
-- The app only reads them. To let a service add, replace and delete them, name it:
+- The app only reads them, and **the bucket starts empty. A team can load it only through a service that
+  it names**, which may then read, add, replace and delete documents:
 
   ```yaml
   ingest_identities:
@@ -138,7 +148,9 @@ to steer the model, so do not let an answer decide what the app may do.
   ```
 
   It gets `roles/storage.objectUser` on this bucket. Another item's `service_identity` is an email, so
-  write `serviceAccount:` before it. People and groups are refused: no person gets write access.
+  write `serviceAccount:` before it. The account must exist before it is named, or the apply fails: if
+  another item makes it, run the pipeline for that item first. People and groups are refused: no person
+  gets write access.
 - Name the bucket in the client without looking it up first: the app may read what is in the bucket,
   not the bucket's settings.
 - A deleted or replaced document can be brought back for 30 days, and from soft delete for 30 more. It
@@ -232,7 +244,8 @@ Ask the platform team first: the database is protected, and so is a bucket that 
    gcloud storage rm --all-versions "gs://<documents_storage>/**"
    ```
 4. Follow [Removing a database on purpose](../../modules/postgres/README.md#removing-a-database-on-purpose)
-   from its step 2, in that order. Its last run of the pipeline also deletes the bucket.
+   from its step 2, in that order. Once step 3 has emptied the bucket, the next run, step 4 there, deletes
+   it. That run still fails at the database instance, as it should, until the platform team deletes that.
 
 The APIs stay on. To undo step 2, put the item back and run the pipeline: the app comes back, perhaps
 with another address for the database.
@@ -258,6 +271,9 @@ From memory or an unofficial source only:
 - Which error means what in the table of answers.
 - That `roles/viewer` lets people read the app's logs, and that these hold the URL of each request.
 - That `<region>-aiplatform.googleapis.com` works through Private Google Access from Cloud Run.
+- That the database's log then holds neither statements nor details, and that the project's readers can
+  read it.
+- What the deploy identity can reach, as the table of prompts and answers has it.
 - That the app may create the extension and tables with the database role it has.
 - The five minutes for a request.
 - A grant takes a while to work everywhere, so the app's first calls can be refused for some minutes.
