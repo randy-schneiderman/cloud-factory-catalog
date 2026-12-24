@@ -66,7 +66,7 @@ locals {
     "*/unregister/action",
   ]
 
-  # The roles it may grant, beside the subnet join role. None of them can change anything the identity
+  # The roles it may grant, beside the two made below for workloads. None of them can change anything the identity
   # itself cannot: the two for clusters act inside an AKS cluster, which it can already open for itself
   # by switching on local accounts or `run_command`. The IDs are Microsoft's, the same in every tenant, checked in its
   # documentation at github.com/MicrosoftDocs/azure-docs.
@@ -86,8 +86,11 @@ locals {
     "Azure Kubernetes Service Cluster User Role" = "4abbcc35-e782-43d8-92c5-2d3f1bd2253f"
   }
 
-  roles = join(", ", concat(values(local.grantable), [azurerm_role_definition.subnet_join.role_definition_id]))
-  self  = azurerm_user_assigned_identity.deploy.principal_id
+  roles = join(", ", concat(values(local.grantable), [
+    azurerm_role_definition.subnet_join.role_definition_id,
+    azurerm_role_definition.search_index.role_definition_id,
+  ]))
+  self = azurerm_user_assigned_identity.deploy.principal_id
 
   # Only the listed roles, never to itself, and to apps only, not to people: but for reading files,
   # which data-landing-zone also gives to groups. A new grant is in the request, one to remove is the
@@ -128,6 +131,22 @@ resource "azurerm_role_definition" "subnet_join" {
       "Microsoft.Network/virtualNetworks/subnets/read",
       "Microsoft.Network/virtualNetworks/subnets/join/action",
       "Microsoft.Network/routeTables/read",
+    ]
+  }
+}
+
+# Azure's own roles either fill an index that is there, or manage the whole search service.
+resource "azurerm_role_definition" "search_index" {
+  name              = "factory-search-index-${var.boundary.id}"
+  description       = "Cloud factory: lets a workload of ${var.boundary.id} make and remove the indexes of its search service."
+  scope             = local.subscription
+  assignable_scopes = [local.subscription]
+
+  permissions {
+    actions = [
+      "Microsoft.Search/searchServices/indexes/read",
+      "Microsoft.Search/searchServices/indexes/write",
+      "Microsoft.Search/searchServices/indexes/delete",
     ]
   }
 }

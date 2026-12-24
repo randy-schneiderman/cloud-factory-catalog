@@ -7,6 +7,7 @@ resources:
   - azurerm_role_assignment.deploy
   - azurerm_role_assignment.grants
   - azurerm_role_definition.deploy
+  - azurerm_role_definition.search_index
   - azurerm_role_definition.subnet_join
   - azurerm_storage_account.state
   - azurerm_storage_container.state
@@ -63,6 +64,7 @@ depends_on:
     - azurerm_role_assignment.deploy
     - azurerm_role_assignment.grants
     - azurerm_role_definition.deploy
+    - azurerm_role_definition.search_index
     - azurerm_role_definition.subnet_join
     - azurerm_storage_account.state
     - azurerm_storage_container.state

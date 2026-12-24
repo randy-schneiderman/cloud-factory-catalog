@@ -156,6 +156,20 @@ run "join_role_missing" {
   }
 }
 
+run "search_role_missing" {
+  state_key = "search_role_missing"
+
+  override_resource {
+    target = azurerm_role_definition.search_index
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
+  }
+}
+
 run "deploy_role_missing" {
   state_key = "deploy_role_missing"
 

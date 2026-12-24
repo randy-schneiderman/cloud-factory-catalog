@@ -34,6 +34,15 @@ override_resource {
 }
 
 override_resource {
+  target = azurerm_role_definition.search_index
+  values = {
+    id                          = "/subscriptions/33333333-3333-3333-3333-333333333333/providers/Microsoft.Authorization/roleDefinitions/55555555-aaaa-aaaa-aaaa-555555555555|/subscriptions/33333333-3333-3333-3333-333333333333"
+    role_definition_id          = "55555555-aaaa-aaaa-aaaa-555555555555"
+    role_definition_resource_id = "/subscriptions/33333333-3333-3333-3333-333333333333/providers/Microsoft.Authorization/roleDefinitions/55555555-aaaa-aaaa-aaaa-555555555555"
+  }
+}
+
+override_resource {
   target = azurerm_resource_group.factory
   values = { id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/factory-acme-orders-dev" }
 }
@@ -225,7 +234,7 @@ run "condition" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.grants.condition == "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4abbcc35-e782-43d8-92c5-2d3f1bd2253f, a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212} AND (@Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'} OR @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {2a2b9908-6ea1-4ae2-8e65-a410df84e7d1}))) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4abbcc35-e782-43d8-92c5-2d3f1bd2253f, a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212}))"
+    condition     = azurerm_role_assignment.grants.condition == "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4abbcc35-e782-43d8-92c5-2d3f1bd2253f, a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222, 55555555-aaaa-aaaa-aaaa-555555555555} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212} AND (@Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'} OR @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {2a2b9908-6ea1-4ae2-8e65-a410df84e7d1}))) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 4abbcc35-e782-43d8-92c5-2d3f1bd2253f, a7ffa36f-339b-4b5c-8bdf-e2c188b2c0eb, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222, 55555555-aaaa-aaaa-aaaa-555555555555} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212}))"
     error_message = "the condition must allow the listed roles and no other, and bar the deploy identity itself, when granting and when removing. People may only get to read files"
   }
 
@@ -282,6 +291,22 @@ run "join_without_network" {
   assert {
     condition     = length(azurerm_role_definition.subnet_join.permissions) == 1 && toset(azurerm_role_definition.subnet_join.permissions[0].actions) == toset(["Microsoft.Network/virtualNetworks/read", "Microsoft.Network/virtualNetworks/subnets/read", "Microsoft.Network/virtualNetworks/subnets/join/action", "Microsoft.Network/routeTables/read"]) && length(coalesce(azurerm_role_definition.subnet_join.permissions[0].data_actions, [])) == 0
     error_message = "the role may join and read, and nothing else"
+  }
+}
+
+run "search_index" {
+  variables {
+    network = null
+  }
+
+  assert {
+    condition     = azurerm_role_definition.search_index.name == "factory-search-index-acme-orders-dev" && azurerm_role_definition.search_index.scope == "/subscriptions/33333333-3333-3333-3333-333333333333" && azurerm_role_definition.search_index.assignable_scopes == tolist(["/subscriptions/33333333-3333-3333-3333-333333333333"])
+    error_message = "items look the role up by this name in the subscription"
+  }
+
+  assert {
+    condition     = length(azurerm_role_definition.search_index.permissions) == 1 && toset(azurerm_role_definition.search_index.permissions[0].actions) == toset(["Microsoft.Search/searchServices/indexes/read", "Microsoft.Search/searchServices/indexes/write", "Microsoft.Search/searchServices/indexes/delete"]) && length(coalesce(azurerm_role_definition.search_index.permissions[0].data_actions, [])) == 0
+    error_message = "the role may make and remove indexes, and nothing else"
   }
 }
 

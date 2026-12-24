@@ -30,6 +30,7 @@ a good one. **So the pipeline must not publish a handoff after a failed apply.**
 | Deploy identity, with its trust in GitHub | `factory-deploy` |
 | Role of the deploy identity | `factory-deploy-<boundary.id>` |
 | Role for workloads that must join a subnet, such as a cluster | `factory-subnet-join-<boundary.id>` |
+| Role for workloads that make the indexes of their own search service | `factory-search-index-<boundary.id>` |
 
 The names `factory-<boundary.id>` and `factory-deploy` must stay: a rule in `account` relies on both.
 
@@ -95,7 +96,7 @@ Four roles, all on this subscription only:
 | `Role Based Access Control Administrator`, with a condition | granting and removing the roles listed below, never for itself, and to people only `Storage Blob Data Reader` |
 | `Storage Blob Data Contributor`, `Storage Queue Data Contributor` | the state, and the storage of the apps |
 
-It may grant only these: `factory-subnet-join-<boundary.id>`, `Storage Blob Data Contributor` and
+It may grant only these: `factory-subnet-join-<boundary.id>`, `factory-search-index-<boundary.id>`, `Storage Blob Data Contributor` and
 `Reader`, `Storage Queue Data Contributor`, `Reader`, `Message Processor` and `Message Sender`, `AcrPull`,
 `Cognitive Services OpenAI User`, `Search Index Data Contributor` and `Reader`, and for the runners of
 [`kubernetes-service`](../kubernetes-service/README.md) `Azure Kubernetes Service RBAC Writer` and
@@ -257,6 +258,7 @@ From Microsoft's documentation, not from a real tenant:
 
 - that the lock does not stop signing in through the federated credential, or reading, writing and leasing
   state with Entra ID
+- that `factory-search-index` is enough to make an index: its three actions are from memory
 - that Azure accepts the condition, and refuses a person for the roles that are for apps. If the condition
   is refused, the apply fails and nothing is handed on
 - that ten minutes are enough for a removed role, and a minute for a new lock
