@@ -4,6 +4,8 @@ mock_provider "azurerm" {
   source = "../../mocks"
 }
 
+mock_provider "time" {}
+
 variables {
   boundary = {
     id       = "acme-orders-dev"

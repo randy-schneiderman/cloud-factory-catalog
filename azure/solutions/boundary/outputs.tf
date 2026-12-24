@@ -9,6 +9,7 @@ locals {
     inputs = [var.boundary, var.deploy_subject, var.state_bucket]
   }))
 
+  # The account and the identity are not listed: the container and the credential cannot be without them.
   made = concat(
     [
       azurerm_federated_identity_credential.github.id,
@@ -18,9 +19,7 @@ locals {
       azurerm_role_assignment.grants.id,
       azurerm_role_definition.deploy.id,
       azurerm_role_definition.subnet_join.id,
-      azurerm_storage_account.state.id,
       azurerm_storage_container.state.id,
-      azurerm_user_assigned_identity.deploy.id,
     ],
     values(azurerm_role_assignment.data)[*].id,
   )
@@ -44,6 +43,8 @@ resource "terraform_data" "applied" {
     azurerm_storage_account.state,
     azurerm_storage_container.state,
     azurerm_user_assigned_identity.deploy,
+    terraform_data.trusted,
+    time_sleep.role_removed,
   ]
 }
 

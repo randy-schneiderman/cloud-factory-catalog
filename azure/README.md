@@ -25,24 +25,30 @@ done
 `boundary` needs the first two. The others are for the items teams use. The deploy identity may register
 more by itself, but the azurerm provider does not do so unless its settings say so.
 
-## Lift the lock on the factory's group
+## Change what is under the lock
 
-`boundary` puts the read-only lock `factory` on the group `factory-<boundary.id>`. A run that changes
-something in that group, such as a new `deploy_subject`, fails until the lock is lifted.
+`boundary` puts the read-only lock `factory` on the group `factory-<boundary.id>`. **Nobody has to lift it by
+hand.** When something there changes, such as `deploy_subject` with a new release of the deploy workflow, the
+`boundary` run takes the deploy identity's role away, lifts the lock, makes the change and puts both back.
+[How](solutions/boundary/README.md#changing-it).
 
-1. **Stop the team's pipeline**, and let running jobs end. Without the lock, the deploy identity can change
-   its own trust and the settings of the state storage.
-2. Delete the lock:
+Until the run is done, some fifteen minutes, the team's deploys fail. So:
 
-   ```sh
-   az lock delete --subscription <cloud_id> --resource-group factory-<boundary.id> --name factory
-   ```
-
-3. Apply the `boundary` root. It makes the changes and puts the lock back.
-4. Check that the lock is there, then let the pipeline run again:
+1. **Pause the team's pipeline**, and let running deploys end.
+2. Apply the `boundary` root. If it fails, apply again: it goes on where it stopped, and until then the team
+   cannot deploy. The job needs a time limit well over fifteen minutes.
+3. Check that the lock is there, that the subject is the new one, and that the role is back:
 
    ```sh
    az lock list --subscription <cloud_id> --resource-group factory-<boundary.id> --output table
+   az identity federated-credential list --subscription <cloud_id> \
+     --resource-group factory-<boundary.id> --identity-name factory-deploy --query "[].subject"
+   az role assignment list --subscription <cloud_id> --assignee <deploy_as> --output table
    ```
 
-If the apply fails, the lock may be missing. Apply again before the pipeline runs.
+   The first must show one lock, `ReadOnly`. The last must show four roles, `factory-deploy-<boundary.id>`
+   among them.
+4. Let the pipeline run again, with the new workflow release.
+
+**Not tried on a real Azure yet.** The first time, also try it in a boundary that nobody uses: during the
+ten-minute wait, a deploy that creates something must fail, and the lock must still be there.

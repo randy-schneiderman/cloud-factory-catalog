@@ -17,8 +17,9 @@ resource "azurerm_resource_group" "factory" {
   }
 }
 
-# Every version of the state stays: nothing here deletes old ones. A deleted blob or container can be
-# restored for 30 days.
+# Every version of the state stays: nothing here deletes old ones, and a deleted container can be
+# restored for 30 days. Versions are what protects the state: the deploy identity can turn off soft delete
+# of blobs through the storage endpoint, which no lock covers.
 resource "azurerm_storage_account" "state" {
   name                = var.state_bucket
   resource_group_name = azurerm_resource_group.factory.name
@@ -28,6 +29,9 @@ resource "azurerm_storage_account" "state" {
   account_kind             = "StorageV2"
   account_tier             = "Standard"
   account_replication_type = "LRS"
+
+  # The pipeline and the factory reach it from GitHub's machines.
+  public_network_access_enabled = true
 
   # Sign-in is Entra ID only, and nothing is readable without it.
   shared_access_key_enabled        = false

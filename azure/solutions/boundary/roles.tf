@@ -23,6 +23,7 @@ locals {
     "Microsoft.Network/virtualNetworks/subnets/delete",
     "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write",
     "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/delete",
+    "Microsoft.Network/virtualNetworks/peer/action",
     "Microsoft.Network/routeTables/write",
     "Microsoft.Network/routeTables/delete",
     "Microsoft.Network/routeTables/routes/write",
@@ -89,7 +90,7 @@ locals {
   grant_condition = join(" AND ", [for rule in [["write", "@Request"], ["delete", "@Resource"]] : join("", [
     "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/${rule[0]}'}))",
     " OR (${rule[1]}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.roles}}",
-    " AND NOT ${rule[1]}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${local.self}}))",
+    " AND ${rule[1]}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {${local.self}}))",
   ])])
 }
 
@@ -122,13 +123,19 @@ resource "azurerm_role_definition" "subnet_join" {
   }
 }
 
+# The one role with rights over what is in the locked group, so it is gone while the lock is. The other
+# three stay: none of them can change the trust, the account or its settings, or give this role back.
 resource "azurerm_role_assignment" "deploy" {
   scope              = local.subscription
   role_definition_id = azurerm_role_definition.deploy.role_definition_resource_id
   principal_id       = azurerm_user_assigned_identity.deploy.principal_id
   principal_type     = "ServicePrincipal"
 
-  depends_on = [azurerm_management_lock.factory]
+  depends_on = [time_sleep.role_removed]
+
+  lifecycle {
+    replace_triggered_by = [time_sleep.role_removed]
+  }
 }
 
 resource "azurerm_role_assignment" "grants" {

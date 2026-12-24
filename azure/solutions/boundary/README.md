@@ -31,7 +31,10 @@ a good one. **So the pipeline must not publish a handoff after a failed apply.**
 | Role of the deploy identity | `factory-deploy-<boundary.id>` |
 | Role for workloads that must join a subnet, such as a cluster | `factory-subnet-join-<boundary.id>` |
 
-The deploy identity gets every right after the lock is on. If a run fails before that, it can do nothing.
+The names `factory-<boundary.id>` and `factory-deploy` must stay: a rule in `account` relies on both.
+
+The deploy identity gets every right after the lock is on, and its own role a minute later. If a first run
+fails before that, it can do nothing.
 
 ## Before the first run
 
@@ -48,17 +51,25 @@ definitions, role assignments and locks.
 - Sign-in is Entra ID only: no account keys, no public blobs. The account's endpoint is public, since the
   pipeline reaches the state from GitHub.
 - Every version is kept. No rule deletes old ones, so they add up; they are small.
-- A deleted blob or container can be restored for 30 days.
+- A deleted or overwritten blob stays as an old version, and a deleted container can be restored for 30
+  days.
 - The state is in one region, in three copies (LRS).
 - A plan that would destroy the group, the account or the container stops (`prevent_destroy`). Taking
   the whole module out of the root is not stopped.
 
 **The team's pipeline can write and delete all state**, and delete the container too. The lock does not
-stop that: it covers Azure's management calls, not calls to the storage itself. The pipeline cannot
-delete an old version for good, or change how long deleted ones are kept.
+stop that: it covers Azure's management calls, not calls to the storage itself. Through the same door the
+pipeline can also:
+
+- **switch off soft delete of blobs**, or shorten it. The next run of this module puts it back
+- **switch on a static website**, which anyone can read, and copy state into it. No policy stops that
+
+It cannot switch off versioning or soft delete of containers, or delete an old version for good (from
+memory). **So old versions are what the state is restored from; do not count on soft delete of blobs.**
 
 To restore, sign in with `Storage Blob Data Contributor` on the account. After a deleted container, do it
-within 30 days. If a new container has taken the name, delete that one first. Untested:
+within 30 days, **and before the next run of this module**: a run that finds no container tries to make a
+new one, which the lock refuses. If a new container has taken the name, delete that one first. Untested:
 
 ```sh
 az storage container list --account-name <state_bucket> --auth-mode login --include-deleted
@@ -95,7 +106,7 @@ needs another adds it to `grantable` in `roles.tf` in the same change.
 |---|---|
 | all changes in `Microsoft.Authorization` | give itself roles, or lift policies and locks |
 | `diagnosticSettings` | stop the audit logs. Teams cannot set these on their own resources either |
-| virtual networks, subnets, peerings, route tables | change the company's network |
+| virtual networks, subnets, peerings (`peer/action` too), route tables | change the company's network |
 | `networkManagers` | do the same from outside the network |
 | `Microsoft.Subscription` | cancel, rename or hand over the subscription |
 | `Microsoft.Management` | move the subscription away from the company's policies |
@@ -112,8 +123,11 @@ role, here or on a management group.
 
 The read-only lock protects the rest: the state account's settings, the identity and its trust. Nobody can
 change them, delete the group or list the account's keys while it is there. The deploy identity cannot
-remove it. Sign-in and reading and writing state go on. To change anything there, [lift the
-lock](../../README.md#lift-the-lock-on-the-factorys-group).
+remove it. Sign-in and reading and writing state go on. [Below](#changing-it) is how a run of this module
+changes something there.
+
+It does not cover the storage endpoint: [see above](#state) what the pipeline can change in the state
+account through that.
 
 ## Known limits
 
@@ -123,11 +137,14 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
   group delete everything in it, also what their role leaves out. The same goes for anything else the
   company keeps in this subscription. **So the network team puts a delete lock (`CanNotDelete`) on the
   network's group before the handoff.** A read-only lock may also stop workloads joining its subnets.
+  - The delete lock has a price: Azure then refuses to delete role assignments in that group too. So an app
+    that was given the join role on a subnet cannot be removed or replaced in full until the network team
+    lifts the lock for it.
 - **Run as any identity of the subscription.** It can attach one to a machine it makes, or add a trust to
   one outside the locked group.
-  - Probably `factory-deploy` itself too: the lock is not known to stop attaching it. Code on that machine
-    has the deploy identity's rights without GitHub, the workflow or an approval, and keeps them after
-    `deploy_subject` changes. The rights are the same, and so are the limits.
+  - `factory-deploy` itself too, if a type of resource slips through the rule in `account` that
+    [refuses this](../account/README.md#our-own-rules). Code there has the deploy identity's rights without
+    GitHub, the workflow or an approval, and keeps them after `deploy_subject` changes.
   - **So put no stronger identity in this subscription**, such as one of the company's automation.
 - **Give the listed roles to anyone**, people and guests included, on the whole subscription. The
   condition checks the role, not who gets it or where. `Storage Blob Data Reader` there includes the state.
@@ -145,6 +162,7 @@ Whoever controls the team's repository, or gets code into its pipeline, can stil
 - **Spend money**: large machines, marketplace offers. It can also delete a budget on the subscription, so
   set that on a management group. Reservations and savings plans are left out.
 - **Open support requests** in the company's name. The role that grants roles includes it.
+- **Publish the state**, through a static website on its account.
 - **Break its own boundary**: delete the state, which is recoverable, or grants that others made with a
   listed role.
 
@@ -152,11 +170,28 @@ What `account` leaves open under each guardrail is in [its README](../account/RE
 
 ## Changing it
 
-- **A change in the locked group fails while the lock is on.** That is any change of `deploy_subject`,
-  such as a new release of the deploy workflow. The old subject then stays in force.
+**A new `deploy_subject` stops the team's deploys for some fifteen minutes.** Every new release of the deploy
+workflow brings one. One apply does it all, in this order:
+
+1. remove the role `factory-deploy-<boundary.id>` from the deploy identity
+2. wait ten minutes, since Azure can take that long to act on it
+3. remove the lock
+4. change the trust
+5. put the lock back, and wait a minute
+6. give the role back
+
+So the pipeline never has its role while the lock is off. **If a step fails, the lock is still on or the
+role is gone.** Apply again: it goes on from there. Until that succeeds the team cannot deploy.
+
+- [Pause the team's deploys](../../README.md#change-what-is-under-the-lock) first. One that is running fails
+  halfway.
+- Its other three roles stay. None of them can change the trust or the account's settings, or give the
+  first role back, so taking them away too would add steps that can fail and protect nothing.
+- The same happens when the state account or its container has to change: with a new version of this module
+  that changes them, or after someone switched off soft delete of blobs.
 - Tags on the group, the account and the identity are left alone after the first run, so that a changed
-  tag or one that a company policy adds does not make every run fail. To change them, lift the lock and use
-  `az tag update`.
+  tag or one that a company policy adds does not take the role away in every run. They cannot be changed
+  while the lock is on.
 - A changed `boundary.id`, `region` or `state_bucket` stops the plan: the state would be lost.
 - The roles and the condition change in place.
 
@@ -169,12 +204,13 @@ From Microsoft's documentation, not from a real tenant:
 
 - that the lock does not stop signing in through the federated credential, or reading, writing and leasing
   state with Entra ID
-- that Azure accepts the condition, above all `NOT` before a comparison: Microsoft's examples show it only
-  before other expressions. If it is refused, the apply fails and nothing is handed on
+- that Azure accepts the condition. If it is refused, the apply fails and nothing is handed on
+- that ten minutes are enough for a removed role, and a minute for a new lock
+- that the lock on the group does not stop the role on the subscription from being removed
 - that subnets can still be joined under the network team's delete lock
 - that the exclusions stop everything in the table, and what Azure's own roles hold. Microsoft can change
   those at any time
 - GitHub's subject format
 
-From memory only: that a signed link lasts seven days at most, and what is said about gateways, DNS zones,
-Defender, budgets and copies of disks.
+From memory only: what can be switched off through the storage endpoint, that a signed link lasts seven
+days at most, and what is said about gateways, DNS zones, Defender, budgets and copies of disks.

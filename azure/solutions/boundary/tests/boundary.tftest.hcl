@@ -2,6 +2,8 @@ mock_provider "azurerm" {
   source = "../../mocks"
 }
 
+mock_provider "time" {}
+
 # Not the values in the mocks, which every identity and role definition has: a mix-up must not pass.
 override_resource {
   target = azurerm_user_assigned_identity.deploy
@@ -120,6 +122,11 @@ run "state" {
   }
 
   assert {
+    condition     = azurerm_storage_account.state.public_network_access_enabled == true && length(azurerm_storage_account.state.network_rules) == 0
+    error_message = "the pipeline and the factory reach the state from GitHub's machines"
+  }
+
+  assert {
     condition     = azurerm_storage_account.state.https_traffic_only_enabled == true && azurerm_storage_account.state.min_tls_version == "TLS1_2"
     error_message = "no plain HTTP or old TLS"
   }
@@ -175,6 +182,7 @@ run "role" {
       "Microsoft.Network/virtualNetworks/subnets/delete",
       "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/write",
       "Microsoft.Network/virtualNetworks/virtualNetworkPeerings/delete",
+      "Microsoft.Network/virtualNetworks/peer/action",
       "Microsoft.Network/routeTables/write",
       "Microsoft.Network/routeTables/delete",
       "Microsoft.Network/routeTables/routes/write",
@@ -217,7 +225,7 @@ run "condition" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.grants.condition == "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND NOT @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {12121212-1212-1212-1212-121212121212})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND NOT @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {12121212-1212-1212-1212-121212121212}))"
+    condition     = azurerm_role_assignment.grants.condition == "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {7f951dda-4ed3-4680-a7ca-43fe172d538d, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd, 8ebe5a00-799e-43f5-93ac-243d3dce84a7, 1407120a-92aa-4202-b7e9-c0e197c71c8f, ba92f5b4-2d11-453d-a403-e96b0029c9fe, 2a2b9908-6ea1-4ae2-8e65-a410df84e7d1, 974c5e8b-45b9-4653-ba55-5f855dd0fb88, 8a0f0c08-91a1-4084-bc3d-661d67233fed, c6a89b2d-59bc-44d0-9896-0f6e12d7b80a, 19e7f393-937e-4f77-808e-94535e297925, 22222222-aaaa-aaaa-aaaa-222222222222} AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {12121212-1212-1212-1212-121212121212}))"
     error_message = "the condition must allow the listed roles and no other, and bar the deploy identity itself, when granting and when removing"
   }
 
@@ -286,6 +294,18 @@ run "data" {
   assert {
     condition     = alltrue([for grant in azurerm_role_assignment.data : grant.condition == null])
     error_message = "the data roles have no condition"
+  }
+}
+
+run "waits" {
+  assert {
+    condition     = time_sleep.role_removed.destroy_duration == "10m"
+    error_message = "Azure needs up to ten minutes to take a role away, and the lock must stay on until then"
+  }
+
+  assert {
+    condition     = time_sleep.role_removed.create_duration == "60s"
+    error_message = "the lock must be in force before the role is given"
   }
 }
 

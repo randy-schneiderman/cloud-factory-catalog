@@ -5,6 +5,8 @@ mock_provider "azurerm" {
   source = "../../mocks"
 }
 
+mock_provider "time" {}
+
 variables {
   boundary = {
     id       = "acme-orders-dev"
@@ -39,6 +41,20 @@ run "complete" {
   assert {
     condition     = output.state != null && output.deploy_identity != null
     error_message = "with everything made the boundary is handed on"
+  }
+}
+
+run "group_missing" {
+  state_key = "group_missing"
+
+  override_resource {
+    target = azurerm_resource_group.factory
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
   }
 }
 
@@ -131,6 +147,20 @@ run "join_role_missing" {
 
   override_resource {
     target = azurerm_role_definition.subnet_join
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on"
+  }
+}
+
+run "deploy_role_missing" {
+  state_key = "deploy_role_missing"
+
+  override_resource {
+    target = azurerm_role_definition.deploy
     values = { id = "" }
   }
 
