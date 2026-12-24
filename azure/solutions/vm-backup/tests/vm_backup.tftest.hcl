@@ -21,6 +21,11 @@ variables {
 
 run "private" {
   assert {
+    condition     = jsonencode(module.identity.grants) == "{}"
+    error_message = "the machine's identity is given no role"
+  }
+
+  assert {
     condition     = length(azurerm_network_interface.this.ip_configuration) == 1 && azurerm_network_interface.this.ip_configuration[0].public_ip_address_id == null
     error_message = "the machine must have no public address"
   }
@@ -102,6 +107,11 @@ run "backups" {
   variables {
     backup_days   = 90
     snapshot_days = 5
+  }
+
+  assert {
+    condition     = jsonencode(module.identity.grants) == "{}"
+    error_message = "the machine's identity is given no role"
   }
 
   assert {

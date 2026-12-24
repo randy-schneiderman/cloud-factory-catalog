@@ -8,7 +8,9 @@ A user-assigned managed identity for a workload, and the roles it is given.
 | `name` | name of the identity, used as it is. It must not start with `factory`, which is the factory's own |
 | `grants` | map of a label to `{scope, role}`. `scope` is a resource ID, `role` the role's name |
 
-Outputs: `id`, `client_id`, `principal_id`.
+Outputs: `id`, `client_id`, `principal_id`, and `grants`: the roles given here, as the same map of a label to
+`{scope, role}`. A calling item's tests assert on it, so that a role added there does not go unseen. It
+shows nothing that was granted elsewhere.
 
 - The identity has the roles in `grants` and no others from this module. Grant data roles on the
   item's own resources. A scope that is a whole subscription, a management group or `/` is

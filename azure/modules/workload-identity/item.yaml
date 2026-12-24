@@ -5,7 +5,7 @@ version: 0.1.0
 fits: A managed identity for a workload, with its role assignments
 needs_network: false
 uses: []
-outputs: [id, client_id, principal_id]
+outputs: [id, client_id, principal_id, grants]
 settings:
   type: object
   additionalProperties: false

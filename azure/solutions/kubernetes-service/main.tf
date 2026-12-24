@@ -26,7 +26,7 @@ data "azurerm_route_table" "this" {
 
   lifecycle {
     postcondition {
-      condition     = anytrue([for route in self.route : route.address_prefix == "0.0.0.0/0" && !contains(["Internet", "None"], route.next_hop_type)])
+      condition     = anytrue([for route in self.route : route.address_prefix == "0.0.0.0/0" && contains(["VirtualAppliance", "VirtualNetworkGateway"], route.next_hop_type)])
       error_message = "The route table of the subnet ${local.subnet[10]} has no route for 0.0.0.0/0 to a firewall or gateway, which the cluster needs to go out. The network team adds one."
     }
   }
@@ -63,7 +63,8 @@ resource "azurerm_resource_group" "this" {
   tags     = var.context.tags
 }
 
-# What the cluster itself runs as. Its only right is to put nodes and load balancers in the subnet.
+# What the cluster itself runs as. The only right given here is to put nodes and load balancers in the subnet;
+# AKS adds its own on the node group.
 module "control_plane" {
   source = "../../modules/workload-identity"
 

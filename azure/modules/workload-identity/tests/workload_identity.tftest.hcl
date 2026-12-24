@@ -45,6 +45,12 @@ run "identity" {
     && output.principal_id == azurerm_user_assigned_identity.this.principal_id)
     error_message = "the outputs must be the identity's"
   }
+
+  # A caller asserts on this that its identity has the roles it means to give, and no other.
+  assert {
+    condition     = jsonencode(output.grants) == jsonencode(var.grants)
+    error_message = "the grants output must say each role given and where"
+  }
 }
 
 run "no_grants" {
@@ -55,6 +61,11 @@ run "no_grants" {
   assert {
     condition     = length(azurerm_role_assignment.this) == 0
     error_message = "an identity with no grant gets no role"
+  }
+
+  assert {
+    condition     = jsonencode(output.grants) == "{}"
+    error_message = "the grants output must be empty without a grant"
   }
 }
 

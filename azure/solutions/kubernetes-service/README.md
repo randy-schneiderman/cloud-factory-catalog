@@ -27,9 +27,10 @@ Built from [`workload-identity`](../../modules/workload-identity/README.md), twi
 
 **The network team**, in the boundary's network:
 
-- gives the subnet a route table that sends `0.0.0.0/0` to a firewall or another appliance. The cluster gets no
-  public address to go out by: AKS would make one otherwise, and the `public_ip` guardrail refuses it. The plan
-  looks the route up and stops without it, before anything is made
+- gives the subnet a route table that sends `0.0.0.0/0` to a firewall or another appliance
+  (`VirtualAppliance`), or to the company's gateway (`VirtualNetworkGateway`). The cluster gets no public
+  address to go out by: AKS would make one otherwise, and the `public_ip` guardrail refuses it. The plan looks
+  the route up and stops without it, before anything is made
 - lets through the firewall what AKS needs (Azure Firewall has the tag `AzureKubernetesService`; Microsoft
   lists the names), your image registry, `login.microsoftonline.com` and
   `<backend_storage>.blob.core.windows.net`
@@ -53,7 +54,7 @@ identity can't grant, before the first run, when that identity does not exist.
 | the workload's | `Storage Blob Data Contributor` | its storage account | this item |
 | each of `deployers` | `Azure Kubernetes Service RBAC Writer` | `namespace` in the cluster | this item |
 | each of `deployers` | `Azure Kubernetes Service Cluster User Role` | the cluster | this item |
-| the nodes' | `AcrPull` | your registry | [the registry's owner](#images) |
+| the nodes', which [every pod can act as](#every-pod-can-act-as-the-node) | `AcrPull` | your registry | [the registry's owner](#images) |
 
 **The platform team** checks:
 
@@ -95,19 +96,34 @@ kubelogin convert-kubeconfig -l msi
 **What a deployer can do.** In `namespace` it may change deployments, services, ingresses, secrets, service
 accounts and volume claims. So it reads the namespace's secrets, and can run pods as any service account
 there, the workload's included, and use its storage. It can't make namespaces, roles, custom resource types or
-storage classes, and it has nothing in other namespaces, `kube-system` among them. Two uses have two clusters:
+storage classes. It probably can't make custom resources either, those of types that add-ons or the platform
+team bring included, so a Helm chart that holds one would fail (not proven live). It has nothing in other
+namespaces, `kube-system` among them. Two uses have two clusters:
 naming one identity in both, and taking it out of one, takes nothing from the other.
 
 **The namespace is a limit in Kubernetes' API, not on the machines.** Pods of all namespaces share nodes. A
-pod that is privileged, or uses the host's network or files, can reach its node: the node's identity (which
-pulls images) and the other pods on it, their tokens included. Nothing forbids such pods by default. The
-platform team sets this label on every namespace that someone may deploy into. A deployer can't change it:
+pod that is privileged, or uses the host's network or files, can reach its node and the other pods on it, their
+tokens included. Nothing forbids such pods by default. The platform team sets this label on every namespace
+that someone may deploy into. A deployer can't change it. It does not keep pods from
+[the node's identity](#every-pod-can-act-as-the-node):
 
 ```sh
 kubectl label namespace <namespace> pod-security.kubernetes.io/enforce=baseline
 ```
 
 `restricted` is stricter still.
+
+### Every pod can act as the node
+
+By default any pod on AKS, not only a privileged one, can reach the machine's metadata endpoint
+(`169.254.169.254`) and get a token there as the node's identity, the one that pulls images. The Pod Security
+label above does not stop that. So whoever can start a pod in the cluster can use every right that identity
+has: **grant it `AcrPull` only on a registry whose images every pod may read**, and nothing that not every pod
+may have.
+
+AKS has a restriction for this, IMDS restriction. It is a preview, azurerm 5.16 has no setting for it, and so
+it is not on. Don't count on a network policy against a deployer instead: it can probably change the policies
+of its namespace.
 
 ## Who has rights in the cluster
 
@@ -140,8 +156,9 @@ them back. It can also give `Azure Kubernetes Service RBAC Writer` to anyone, pe
 
 ## The workload's identity
 
-Pods that run as `service_account` in `namespace` can read, write and delete blobs in `backend_storage`, and
-nothing else. No key is needed:
+Pods that run as `service_account` in `namespace` can read, write and delete blobs in `backend_storage`. This
+item gives that identity no other right. (Those pods, like all others, can also
+[act as the node](#every-pod-can-act-as-the-node).) No key is needed:
 
 ```yaml
 apiVersion: v1
@@ -159,7 +176,8 @@ identity.
 
 ## Images
 
-Nodes pull images as an identity that AKS makes. A registry's owner grants it `AcrPull` on the registry:
+Nodes pull images as an identity that AKS makes. [Every pod can act as it](#every-pod-can-act-as-the-node), so
+it gets `AcrPull` only on a registry whose images every pod may read. The registry's owner grants it:
 
 ```sh
 az aks show --subscription <cloud_id> --resource-group <group> --name <cluster_name> \
@@ -173,6 +191,8 @@ az aks show --subscription <cloud_id> --resource-group <group> --name <cluster_n
   limits how many, unless you set limits on the `NodePool` in the cluster. To survive the loss of a zone, spread
   your replicas over `topology.kubernetes.io/zone`.
 - **Sign-in.** Microsoft Entra ID with Azure roles. Local accounts are off, so there is no administrator's key.
+- **The metadata endpoint is open to every pod**, which can so
+  [act as the node's identity](#every-pod-can-act-as-the-node). AKS's restriction is a preview and is not on.
 - **Network policies** are enforced, by Cilium. Without one, all pods can talk to each other.
 - **Load balancers.** While `public_ip` is `denied`, a `Service` of type `LoadBalancer` works only with the
   annotation `service.beta.kubernetes.io/azure-load-balancer-internal: "true"`. Without it, it never gets an
@@ -257,6 +277,11 @@ creation. The commands above were not run. Known from documentation, search resu
   auto-provisioning may want to read the network itself. If nodes do not come, the platform team grants the
   cluster's identity `Reader` on the network, and on the route table.
 - That node auto-provisioning works with `userDefinedRouting` and a private cluster.
+- That AKS makes a working cluster where the way out is the company's gateway (`VirtualNetworkGateway`), not an
+  appliance.
+- That every pod can get a token as the node's identity, and that AKS's restriction of it is still a preview.
+  Nor was a network policy against it tried.
+- That a deployer can't make custom resources, and that it can change the network policies of its namespace.
 - That AKS accepts `100.65.0.0/16` for services.
 - That a minute is enough for Azure to know the grant on the subnet. If not, the creation fails, as above.
 - That Azure refuses a person or a group in `deployers`, that the two roles are enough to deploy with `kubectl`

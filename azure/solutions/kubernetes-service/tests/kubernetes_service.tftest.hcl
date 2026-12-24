@@ -233,6 +233,20 @@ run "wiring" {
   }
 
   assert {
+    condition = jsonencode(module.control_plane.grants) == jsonencode({
+      subnet = { scope = "${var.context.network.id}/subnets/data", role = "factory-subnet-join-acme-orders-dev" }
+    })
+    error_message = "the cluster's identity is given the right to join the subnet, and no other"
+  }
+
+  assert {
+    condition = jsonencode(module.workload.grants) == jsonencode({
+      storage = { scope = module.backend.id, role = "Storage Blob Data Contributor" }
+    })
+    error_message = "the workload's identity is given its storage account, and nothing else"
+  }
+
+  assert {
     condition = [for grant in azurerm_role_assignment.deployer_writer : [grant.role_definition_name, grant.principal_id, grant.principal_type, grant.scope]] == [
       for id in ["abcdef01-0000-0000-0000-000000000001", "abcdef01-0000-0000-0000-000000000002"] :
       ["Azure Kubernetes Service RBAC Writer", id, "ServicePrincipal", "${azurerm_kubernetes_cluster.this.id}/namespaces/shop"]
@@ -295,6 +309,32 @@ run "route_to_the_internet" {
   }
 
   expect_failures = [data.azurerm_route_table.this]
+}
+
+# A hop inside the network is no way out.
+run "route_to_the_network_itself" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_route_table.this
+    values = { route = [{ name = "out", address_prefix = "0.0.0.0/0", next_hop_type = "VnetLocal", next_hop_in_ip_address = "" }] }
+  }
+
+  expect_failures = [data.azurerm_route_table.this]
+}
+
+run "route_to_a_gateway" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_route_table.this
+    values = { route = [{ name = "out", address_prefix = "0.0.0.0/0", next_hop_type = "VirtualNetworkGateway", next_hop_in_ip_address = "" }] }
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.network_profile[0].outbound_type == "userDefinedRouting"
+    error_message = "a route to the company's gateway is a way out"
+  }
 }
 
 run "unknown_subnet" {

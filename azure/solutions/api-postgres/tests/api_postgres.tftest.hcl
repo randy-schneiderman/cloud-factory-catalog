@@ -57,6 +57,11 @@ run "sign_in" {
     condition     = length(time_sleep.pull_right) == 0
     error_message = "without a grant there is nothing to wait for"
   }
+
+  assert {
+    condition     = jsonencode(module.identity.grants) == "{}"
+    error_message = "without a registry the app's identity is given no role by this item"
+  }
 }
 
 # Every setting with a value that is no default. What reaches the modules is for tests/wiring.yaml.
@@ -97,6 +102,11 @@ run "wiring" {
     condition     = time_sleep.pull_right[0].triggers == tomap({ scope = var.registry, principal_id = "88888888-8888-8888-8888-888888888888" })
     error_message = "the wait must be waited again whenever the grant is changed"
   }
+
+  assert {
+    condition     = jsonencode(module.identity.grants) == jsonencode({ registry = { scope = var.registry, role = "AcrPull" } })
+    error_message = "the app's identity may pull from the registry, and is given no other role"
+  }
 }
 
 # The deploy identity can grant nothing there. Azure can add a hash to a registry's host name.
@@ -114,6 +124,11 @@ run "registry_elsewhere" {
   assert {
     condition     = length(time_sleep.pull_right) == 0
     error_message = "where the item grants nothing it must not wait"
+  }
+
+  assert {
+    condition     = jsonencode(module.identity.grants) == "{}"
+    error_message = "there the app's identity is given no role by this item"
   }
 }
 
