@@ -186,6 +186,21 @@ def test_a_grant_that_replaces_others_is_always_reported(tmp_path, kind, names):
         for use in ("one", "two")]
 
 
+@pytest.mark.parametrize("change,allowed", (
+    ({}, True),
+    ({"members": ["group:a@b.example"]}, False),
+    ({"members": None}, False),
+    ({"role": "roles/storage.objectViewer"}, False),
+))
+def test_only_emptying_the_legacy_bucket_roles_may_replace_access(tmp_path, change, allowed):
+    kind = "google_storage_bucket_iam_binding"
+    empty = {"bucket": "files", "role": "roles/storage.legacyObjectReader", "members": []}
+    problems = clashes(tmp_path, kind, empty, {**empty, **change})
+    assert problems == ([] if allowed else [
+        f"module.two.{kind}.this: takes away access that others were given; use "
+        "google_storage_bucket_iam_member"])
+
+
 @pytest.mark.parametrize("names,problem", (
     ("nestd: {}", "nestd: is not known; use only nested and also"),
     ("nested:", "nested: must be a map of resource type to what its name is unique in"),
