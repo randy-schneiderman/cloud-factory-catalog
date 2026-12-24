@@ -31,7 +31,7 @@ resource "azurerm_storage_account" "state" {
   account_replication_type = "LRS"
 
   # The pipeline and the factory reach it from GitHub's machines.
-  public_network_access_enabled = true
+  public_network_access = "Enabled"
 
   # Sign-in is Entra ID only, and nothing is readable without it.
   shared_access_key_enabled        = false

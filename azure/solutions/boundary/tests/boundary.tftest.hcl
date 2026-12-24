@@ -131,7 +131,7 @@ run "state" {
   }
 
   assert {
-    condition     = azurerm_storage_account.state.public_network_access_enabled == true && length(azurerm_storage_account.state.network_rules) == 0
+    condition     = azurerm_storage_account.state.public_network_access == "Enabled" && length(azurerm_storage_account.state.network_rules) == 0
     error_message = "the pipeline and the factory reach the state from GitHub's machines"
   }
 
