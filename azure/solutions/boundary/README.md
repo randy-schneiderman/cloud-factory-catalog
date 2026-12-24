@@ -38,10 +38,10 @@ fails before that, it can do nothing.
 
 ## Before the first run
 
-**Register the resource providers.** A new subscription has few services switched on, and the azurerm
-provider registers none by itself since version 5. Without `Microsoft.Storage` and
-`Microsoft.ManagedIdentity` the first run fails. This module does not register them: Terraform's
-resource for that fails where one is registered already. See [the command](../../README.md#before-boundary-register-the-resource-providers).
+A new subscription has few services switched on. Without `Microsoft.Storage` and
+`Microsoft.ManagedIdentity` the first run fails. The factory's root for this module switches them on, and
+[more for the items teams use](../../README.md#services-that-a-new-subscription-lacks). This module does not:
+Terraform's resource for that fails where one is registered already.
 
 The factory's applying identity needs `Owner` on the subscription, or a role that can write role
 definitions, role assignments and locks.
