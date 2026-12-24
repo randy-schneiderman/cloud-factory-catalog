@@ -1341,3 +1341,22 @@ def test_the_resources_are_listed_exactly(tmp_path):
     for extra in ("a_b.gone", "module.gone", "data.a_b.read"):
         one_problem(tmp_path, f"resources: [{every}, {extra}]", "resources", extra,
                     main_tf=_LISTED)
+
+
+def test_an_item_can_be_checked_twice_at_once(tmp_path, monkeypatch):
+    # As when two test files run side by side: the second check starts and ends during the first.
+    catalog = tmp_path / "catalog"
+    shutil.copytree(SAMPLE, catalog)
+    folder = catalog / SAMPLE_ITEM.relative_to(SAMPLE)
+    init, calls = harness._init, []
+
+    def init_then_check_again(cwd, data_dir):
+        init(cwd, data_dir)
+        calls.append(cwd)
+        if len(calls) == 1:
+            harness.run_item(folder)
+
+    monkeypatch.setattr(harness, "_init", init_then_check_again)
+    harness.run_item(folder)
+    assert len(calls) == 2
+    assert not (folder / ".terraform.lock.hcl").exists()

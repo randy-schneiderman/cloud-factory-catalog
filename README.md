@@ -52,7 +52,8 @@ python3 -m pytest -q
 The second also tests the harness, which takes a minute or two.
 
 Providers are kept in `TF_PLUGIN_CACHE_DIR` if it is set, or else in `.terraform-cache/`, which
-git ignores. `terraform init` runs one at a time, also when two test runs share a cache.
+git ignores. `terraform init` runs one at a time, also when two test runs share a cache. Test files may
+run side by side.
 
 | Test file | What it runs |
 |---|---|
