@@ -1,5 +1,5 @@
 # The dataset, who may reach what, and the names, as planned. What the two bucket modules are given
-# (archive_after_days among it) cannot be seen from here: see the wiring test.
+# (archive_after_days among it) cannot be seen from here: see wiring.yaml.
 
 mock_provider "google" {
   source = "../../mocks"
@@ -134,6 +134,16 @@ run "another_name" {
   assert {
     condition     = google_bigquery_dataset.curated.dataset_id == "acme_orders_dev_sales_eu_curated" && startswith(output.landing_storage, "acme-orders-dev-sales-eu-landing-")
     error_message = "name keeps two uses apart"
+  }
+}
+
+# Other values than the defaults, for wiring.yaml.
+run "wired" {
+  command = plan
+
+  variables {
+    name               = "sales"
+    archive_after_days = 200
   }
 }
 
