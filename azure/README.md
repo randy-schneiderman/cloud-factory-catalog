@@ -5,25 +5,18 @@ The items for Azure. Each has a README of its own.
 Some steps are done by hand, by the platform team, signed in as the factory's applying identity or as
 `Owner` of the boundary's subscription. **The commands below are untested.**
 
-## Before `boundary`: register the resource providers
+## Services that a new subscription lacks
 
-A new subscription has few services switched on, and nothing here switches them on. Do it once for each
-new or supplied subscription, after `account` and before `boundary`. A second run does no harm.
+A new subscription has few services switched on. The factory's `boundary` root switches on the ones that
+`boundary` and the items here use: its provider block lists them as `resource_providers_to_register`. That
+runs in a plan too, so the identity that plans needs `*/register/action`. **Not proven live.** If a run says
+that a subscription is not registered for a namespace, apply the `boundary` root, or:
 
 ```sh
-for namespace in \
-  Microsoft.Storage Microsoft.ManagedIdentity \
-  Microsoft.Network Microsoft.Compute Microsoft.Insights Microsoft.OperationalInsights \
-  Microsoft.App Microsoft.ContainerRegistry Microsoft.ContainerService Microsoft.DBforPostgreSQL \
-  Microsoft.RecoveryServices Microsoft.Synapse Microsoft.Sql \
-  Microsoft.CognitiveServices Microsoft.Search
-do
-  az provider register --subscription <cloud_id> --namespace "$namespace" --wait
-done
+az provider register --subscription <cloud_id> --namespace <namespace> --wait
 ```
 
-`boundary` needs the first two. The others are for the items teams use. The deploy identity may register
-more by itself, but the azurerm provider does not do so unless its settings say so.
+An item that uses another service needs it added to that list, in the factory repo.
 
 ## Change what is under the lock
 
