@@ -963,6 +963,23 @@ def test_a_missing_dependency_is_found(tmp_path, source, target):
     one_problem(tmp_path, f"depends_on: {{{source}: [{target}]}}", "depends_on", source, target)
 
 
+@pytest.mark.parametrize("line,problem", (
+    ("depends_on = [var.admin]", None),
+    ("name = var.admin", "a_b.c must have var.admin in its own depends_on"),
+    ("depends_on = [var.other]", "a_b.c must have var.admin in its own depends_on"),
+))
+def test_a_resource_can_wait_for_what_a_variable_comes_from(tmp_path, line, problem):
+    main_tf = (f'variable "admin" {{\n}}\nvariable "other" {{\n}}\nresource "a_b" "c" {{\n  {line}\n}}\n')
+    problems = protection_problems(tmp_path, "depends_on: {a_b.c: [var.admin]}", main_tf)
+    assert [found.partition(": depends_on: ")[2] for found in problems] == (
+        [problem] if problem else [])
+
+
+def test_a_variable_to_wait_for_must_exist(tmp_path):
+    one_problem(tmp_path, "depends_on: {terraform_data.last: [var.gone]}", "depends_on",
+                "no variable var.gone")
+
+
 _MODULES = """\
 resource "a_b" "first" {}
 
