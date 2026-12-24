@@ -165,7 +165,7 @@ def test_defaults_equal_the_table(cloud, item):
 
 # Strings that a `pattern` of a name, a path or an environment may or may not allow.
 _PATTERN_STRINGS = ("", "A", "a", "-a", "a-", "a b", "a" * 21, "a" * 64, "relative", "a1", "a-b",
-                    "a" * 20, "a" * 63, "/", "/a_b.c-d/E")
+                    "a" * 20, "a" * 63, "/", "/a_b.c-d/E", "kube-system", "kubernetes")
 _STRINGS = ("", "registry.example.com/team/app:1",
             "registry.example.com/team/app@sha256:" + "0" * 64)
 
