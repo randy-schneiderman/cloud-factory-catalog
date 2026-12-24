@@ -1,0 +1,24 @@
+# Run `wired` sets name to sales and archive_after_days to 200.
+- run: wired
+  expect:
+    module.landing.aws_s3_bucket.this:
+      bucket: acme-orders-dev-sales-landing-222233334444
+    # Unfinished uploads, old versions and the move to the archive class. Nothing expires.
+    module.landing.aws_s3_bucket_lifecycle_configuration.this:
+      rule:
+        - abort_incomplete_multipart_upload: [{days_after_initiation: 7}]
+          noncurrent_version_expiration: [{noncurrent_days: 30}]
+          transition: [{days: 200, storage_class: GLACIER_IR}]
+          expiration: []
+    module.curated.aws_s3_bucket.this:
+      bucket: acme-orders-dev-sales-curated-222233334444
+    module.curated.aws_s3_bucket_lifecycle_configuration.this:
+      rule:
+        - transition: []
+          expiration: []
+    module.results.aws_s3_bucket.this:
+      bucket: acme-orders-dev-sales-query-results-222233334444
+    module.results.aws_s3_bucket_lifecycle_configuration.this:
+      rule:
+        - transition: []
+          expiration: [{days: 30}]

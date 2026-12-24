@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/postgres
+tier: module
+version: 0.1.0
+fits: A private, encrypted PostgreSQL database with daily backups
+needs_network: true
+uses: []
+outputs: [host, database, user, secret_arn]
+settings: {type: object, additionalProperties: false, properties: {}}

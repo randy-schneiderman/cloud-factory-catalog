@@ -1,0 +1,96 @@
+schema: catalog-item/v1
+item: aws/api-postgres
+tier: solution
+version: 0.1.0
+fits: A container API with a managed Postgres database, for the company network only; unencrypted HTTP to its load balancer until you give a certificate
+needs_network: true
+notes:
+  - "The image must be built for linux/amd64 (x86-64) and be public or in ECR; other registries that need a login do not work. A repository in another AWS account must let this account pull."
+  - "Give every release its own image tag or digest. Pushing a new image to the same tag deploys nothing."
+  - "The app gets DATABASE_HOST (the port is 5432, with TLS), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=secret and DATABASE_SECRET. Do not set these in variables."
+  - "DATABASE_SECRET is the ARN of a secret, not the password. Read it with an AWS SDK as the role the app runs as: it is JSON with username and password. The password changes every 7 days, so when signing in to the database fails, read the secret again and retry."
+  - "The text of a failed query is not in the database's log; the driver returns the error to the app. The first line of an error can still quote a bad value, and everyone with read access to the account can see that log. Use bound parameters, and do not log values yourself."
+  - "DATABASE_USER is the database's master user, and this version offers no other. The database starts empty, and only the app can reach it: the app makes its own tables and runs its own migrations."
+  - "health_path must answer with a status from 200 to 299, without sign-in, within about 2 minutes of the start, also while the database is briefly away. If not, the run fails and the version before keeps running; a first one just fails."
+  - "Everything in the company's shared subnets can call the API, and other private ranges only through client_cidrs. The app needs its own sign-in for callers. Nothing can call it from the internet."
+  - "The url is unencrypted HTTP until certificate_arn and hostname are both set. Then your network or DNS team must point hostname at the load balancer, whose name the platform team can look up. Setting or removing them changes url, with a short break."
+  - "The network team must share subnets in two zones, or the plan stops, with a way out to the image registry, Secrets Manager and CloudWatch Logs, or the app never starts and the run fails. Anything else the app calls needs a way out too."
+  - "Never change name: the run deletes the API and then fails at the old database. A change of size restarts the database, for minutes, in its next maintenance window."
+  - "Removal needs the platform team before the item is taken out: they switch off the database's protection. Otherwise the run deletes the API and stops at the database, and putting it back gives the load balancer another name."
+uses: [aws/container-service@0.1.0, aws/postgres@0.1.0]
+outputs: [url, database_host, database_name, service_identity]
+settings:
+  type: object
+  additionalProperties: false
+  required: [image]
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "api"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 35
+      default: 7
+    high_availability:
+      type: boolean
+      description: "Whether the database has a standby that takes over if it fails."
+      default: false
+    certificate_arn:
+      type: string
+      description: "aws only: ARN of an ACM certificate, in this account and region, for HTTPS; needs hostname. Without it, traffic to the load balancer is unencrypted HTTP."
+      pattern: "^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+    hostname:
+      type: string
+      description: "aws only: DNS name that the certificate covers; needs certificate_arn. Your network or DNS team points it at the load balancer."
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+    client_cidrs:
+      type: array
+      description: "aws only: private IPv4 ranges that may call the API, beside the network's own subnets."
+      items:
+        type: string
+        pattern: "^(10[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])|192[.]168[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])|100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[0-9]|2[0-9]|3[0-2]))$"
+      default: []

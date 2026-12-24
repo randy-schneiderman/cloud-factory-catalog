@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/names
+tier: module
+version: 0.1.0
+fits: A resource name that fits a length limit and stays unique when cut
+needs_network: false
+uses: []
+outputs: [value]
+settings: {type: object, additionalProperties: false, properties: {}}

@@ -1,0 +1,46 @@
+# Every resource: one more grant, trust or key would widen what a team can do.
+resources:
+  - aws_ssoadmin_permission_set.this
+  - aws_ssoadmin_permission_set_inline_policy.no_data
+  - aws_ssoadmin_managed_policy_attachment.this
+  - aws_ssoadmin_account_assignment.this
+  - aws_organizations_policy.guardrails
+  - aws_organizations_policy_attachment.guardrails
+  - aws_organizations_policy.public_storage
+  - aws_organizations_policy_attachment.public_storage
+  - terraform_data.guarded
+  - aws_organizations_account.this
+# The account is never destroyed or replaced by a plan.
+prevent_destroy: [aws_organizations_account.this]
+# A guardrail policy is not off the account while it is replaced.
+create_before_destroy:
+  - aws_organizations_policy_attachment.guardrails
+  - aws_organizations_policy_attachment.public_storage
+depends_on:
+  # Nobody gets in before the guardrails hold and data is denied.
+  aws_ssoadmin_account_assignment.this:
+    - aws_organizations_policy_attachment.guardrails
+    - aws_organizations_policy_attachment.public_storage
+    - aws_ssoadmin_managed_policy_attachment.this
+    - aws_ssoadmin_permission_set_inline_policy.no_data
+  # A permission set never holds the right to read without the denial.
+  aws_ssoadmin_managed_policy_attachment.this: [aws_ssoadmin_permission_set_inline_policy.no_data]
+  # A failed S3 policy must not leave old claims behind the new SCP.
+  aws_organizations_policy.guardrails: [aws_organizations_policy_attachment.public_storage]
+  # enforced_by takes the new hash only after both policies are attached.
+  terraform_data.guarded:
+    - aws_organizations_policy_attachment.guardrails
+    - aws_organizations_policy_attachment.public_storage
+refusals:
+  - set: {guardrails: {"allowed_regions": ["us-east-1"], "public_ip": "Denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: [public_ip, denied or allowed]
+  - set: {guardrails: {"allowed_regions": ["us-*"], "public_ip": "denied", "public_storage": "denied", "identity_keys": "denied", "encryption_at_rest": "required", "audit_logs": "central", "required_tags": ["app"]}}
+    says: [allowed_regions, such as us-east-1]
+  - set: {access: [{"group_id": "g", "role": "admin"}]}
+    says: [reader, auditor or billing_reader]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "us-east-1", "place": "workloads/nonprod", "place_id": "ou-ab12-00000003", "email": "aws+acme-orders-dev@acme.example", "existing_id": "111122223333"}}
+    says: [existing_id, azure only]
+  - set: {boundary: {"id": "acme-orders-dev", "app": "orders", "env": "dev", "region": "us-east-1", "place": "workloads/nonprod", "place_id": "ou-ab12-00000003", "email": null}}
+    says: [boundary.email is required]
+  - set: {boundary: {"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "app": "orders", "env": "dev", "region": "us-east-1", "place": "workloads/nonprod", "place_id": "ou-ab12-00000003", "email": "aws+acme-orders-dev@acme.example"}}
+    says: [at most 50 characters]

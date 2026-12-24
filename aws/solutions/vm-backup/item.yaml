@@ -1,0 +1,58 @@
+schema: catalog-item/v1
+item: aws/vm-backup
+tier: solution
+version: 0.1.0
+fits: A private Ubuntu 24.04 LTS virtual machine with daily disk snapshots and daily backups, signed in to through Session Manager
+needs_network: true
+uses: [aws/names@0.1.0, aws/workload-role@0.1.0]
+outputs: [instance_id, private_ip, instance_identity]
+notes:
+  - "Sign-in is Session Manager only. Nobody can sign in until the platform team grants ssm:StartSession; then: aws ssm start-session --target <instance_id>. A session gets root through sudo, and with it the VM's role."
+  - "Your network must let the VM reach Systems Manager (ssm, ssmmessages, ec2messages endpoints or another route). Updates and package installs also need a way to Ubuntu's mirrors or the company's own."
+  - "cloud_init runs once, as root, at first start; later changes do nothing. A failing script does not fail the pipeline: see aws ec2 get-console-output, or /var/log/cloud-init-output.log on the VM."
+  - "No secrets in cloud_init or in what it prints: auditors can read user data, readers the console output, and it is on the VM, in the plan output and in the Terraform state."
+  - "Ubuntu 24.04 LTS. A newer image never replaces the VM, so patching is your job. disk_gb can grow (file system follows at the next restart), never shrink. A size change stops and starts the VM."
+  - "Never change name. Daily snapshots are kept snapshot_days, daily backups backup_days. AWS tells nobody when one fails: after the first night have the platform team check for both, and set up alerts."
+  - "After the first backup ask the platform team for a trial restore: with backup:StartRestoreJob and iam:PassRole on the _backup role, into the VM's subnet, security group and role; sign in, delete it."
+  - "A restored copy holds what cloud_init installed, starts the same services with the same role, and is not managed here. The script should not run again on it (unproven): keep it safe on a used disk."
+  - "Removing the item from the spec alone fails the run at the VM's termination protection; VM, backups and snapshots stay. Put it back, or ask the platform team to remove it."
+  - "Removal: platform team turns protection off, item is removed and run. Backups stop, and every run of this app fails until the vault is empty (up to backup_days). To go on, delete them by hand."
+  - "After removal the leftover snapshots are deleted by hand: nothing expires them."
+settings:
+  type: object
+  additionalProperties: false
+  required: []
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000

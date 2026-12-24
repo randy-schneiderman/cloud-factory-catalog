@@ -1,0 +1,68 @@
+# Every resource and module call: one more grant would not be seen by the tests.
+resources:
+  - module.ingest_policy_name
+  - module.kb_name
+  - module.vector_bucket_name
+  - module.schedule_name
+  - module.kb_role_name
+  - module.sync_role_name
+  - module.documents
+  - module.service
+  - aws_iam_policy.ingest
+  - aws_iam_role_policy_attachment.ingest
+  - aws_s3vectors_vector_bucket.this
+  - aws_s3vectors_index.this
+  - aws_iam_role.knowledge_base
+  - aws_iam_role_policy.knowledge_base
+  - aws_iam_role.sync
+  - aws_iam_role_policy.sync
+  - time_sleep.roles
+  - aws_bedrockagent_knowledge_base.this
+  - aws_bedrockagent_data_source.documents
+  - aws_scheduler_schedule.sync
+# A grant made again is the same grant.
+no_create_before_destroy: [aws_iam_role_policy_attachment.ingest]
+# A data source belongs to one knowledge base, and the provider would move it in place.
+replace_triggered_by: {aws_bedrockagent_data_source.documents: [aws_bedrockagent_knowledge_base.this.id]}
+depends_on:
+  # The app's own role may be named: it must exist first, and lose the grant before it goes.
+  aws_iam_role_policy_attachment.ingest: [module.service]
+  # The roles' rights are in place, and have had time to arrive, before AWS tries them.
+  time_sleep.roles: [aws_iam_role_policy.knowledge_base]
+  aws_bedrockagent_knowledge_base.this: [time_sleep.roles, aws_s3vectors_index.this]
+  aws_scheduler_schedule.sync: [aws_iam_role_policy.sync]
+refusals:
+  - set: {variables: {DATABASE_HOST: x}}
+    says: ["must not set DATABASE_HOST"]
+  - set: {variables: {AWS_REGION: us-west-2}}
+    says: ["must not set AWS_DEFAULT_REGION or AWS_REGION"]
+  - set: {embedding_model: "us.cohere.embed-v4:0"}
+    says: ["embedding_model", "not of an inference profile"]
+  - set: {variables: {AWS_DEFAULT_REGION: us-west-2}}
+    says: ["sets the region to the boundary's own"]
+  - set: {embedding_model: amazon.titan-embed-text-v1}
+    says: ["embedding_model", "1536", "1024"]
+  - set: {embedding_model: "cohere.embed-v4:0"}
+    says: ["embedding_model", "1536", "1024"]
+  - set: {model: global.example.model-1}
+    says: ["model must not be a global inference profile"]
+  - set: {embedding_model: global.example.model-1}
+    says: ["embedding_model", "not of an inference profile"]
+  - set: {model: "arn:aws:bedrock:us-east-1::foundation-model/example.model-1"}
+    says: ["model must be the ID", "not an ARN"]
+  - set: {ingest_identities: ["arn:aws:iam::222233334444:role/company/admin"]}
+    says: ["ingest_identities", "Refused: arn:aws:iam::222233334444:role/company/admin"]
+  - set: {ingest_identities: ["arn:aws:iam::111122223333:role/sync"]}
+    says: ["this boundary's own account", "Refused: arn:aws:iam::111122223333:role/sync"]
+  - set: {client_cidrs: [0.0.0.0/0]}
+    says: ["client_cidrs", "Refused: 0.0.0.0/0"]
+  - set: {hostname: docs.acme.example}
+    says: ["go together", "certificate_arn is missing"]
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}
+        guardrails: {}
+    says: ["The service docs", "needs subnets in two zones"]

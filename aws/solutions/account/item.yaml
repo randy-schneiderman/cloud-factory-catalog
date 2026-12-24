@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/account
+tier: solution
+version: 0.1.0
+fits: One app environment's AWS account, with its guardrails and people's read access
+needs_network: false
+uses: []
+outputs: [cloud_id, admin_role, enforced_by]
+settings: {type: object, additionalProperties: false, properties: {}}

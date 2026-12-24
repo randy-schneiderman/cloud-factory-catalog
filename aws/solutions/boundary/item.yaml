@@ -1,0 +1,9 @@
+schema: catalog-item/v1
+item: aws/boundary
+tier: solution
+version: 0.1.0
+fits: What goes inside an app environment's account, its Terraform state storage and deploy identity
+needs_network: false
+uses: []
+outputs: [state, deploy_identity]
+settings: {type: object, additionalProperties: false, properties: {}}

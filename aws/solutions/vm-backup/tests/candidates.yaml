@@ -1,0 +1,1 @@
+cloud_init: ["#!/bin/sh\necho ok\n", "#cloud-config\npackages: [nginx]\n", "echo no", "#cloud-config", " #!/bin/sh"]

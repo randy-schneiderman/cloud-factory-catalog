@@ -1,0 +1,37 @@
+# Every resource: one more security group rule would be one more way in.
+resources:
+  - module.name
+  - aws_db_subnet_group.this
+  - aws_security_group.this
+  - aws_vpc_security_group_ingress_rule.client
+  - aws_db_parameter_group.this
+  - aws_db_instance.this
+# A later major version makes another group, which has to be there before the server can leave this one.
+create_before_destroy: [aws_db_parameter_group.this]
+refusals:
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}
+        guardrails: {}
+      name: api
+      size: small
+      backup_days: 7
+      high_availability: false
+      client_security_group_id: sg-0c11e47000000000a
+    says: ["The database api", "needs subnets in two zones"]
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718, subnet-0b1c2d3e4f5061728]}
+        guardrails: {}
+      name: api
+      size: small
+      backup_days: 0
+      high_availability: false
+      client_security_group_id: sg-0c11e47000000000a
+    says: ["backup_days", "0 would switch backups off"]

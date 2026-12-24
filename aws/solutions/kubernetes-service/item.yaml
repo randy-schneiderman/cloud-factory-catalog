@@ -1,0 +1,62 @@
+schema: catalog-item/v1
+item: aws/kubernetes-service
+tier: solution
+version: 0.1.0
+fits: A private Kubernetes cluster (EKS Auto Mode) on the company network, with a cloud identity and a bucket for one workload. Nobody can deploy into it until deployers names a role and api_clients its address, on a runner inside that network, since GitHub's own runners can't reach it. No public load balancers while public_ip is denied
+needs_network: true
+notes:
+  - "The cluster's API has a private address only. GitHub's own runners cannot reach it: run kubectl or Helm on a runner inside the company's network and put its private range in api_clients. Without api_clients nothing outside the cluster gets in."
+  - "Nobody can deploy until deployers names your runner's role, such as a vm-backup's instance_identity. A deployer may edit most things in namespace, read its secrets and run pods as the workload. The factory's pipeline and people get no access to the cluster."
+  - "Pods share nodes: a hostNetwork or privileged pod reaches its node's role and other pods on it, so a deployer is held to namespace in the API only, not on the node. Ask the platform team to enforce Pod Security labels on the namespace."
+  - "A deployer cannot make namespaces, storage classes or ingress classes. For any namespace but default, and for volumes or an Ingress, ask the platform team to make them once."
+  - "A runner on vm-backup needs its subnet's range in api_clients and a hand-written kubeconfig: server is the output cluster_endpoint, sign-in is aws eks get-token --cluster-name <cluster_name> --region <region>. Ask someone with read access for the cluster's certificate."
+  - "Pods that run as service_account in namespace get the role workload_identity through EKS Pod Identity, with no annotation. Create the service account yourself. The role reads, writes and deletes objects in backend_storage only. Restart pods made before the identity."
+  - "Make load balancers internal: AWS refuses public ones while public_ip is denied. On a Service set the annotations service.beta.kubernetes.io/aws-load-balancer-scheme: internal and aws-load-balancer-subnets (same prefix) with the subnet IDs, since the shared subnets' tags are not visible."
+  - "Volumes need a StorageClass, made once by the platform team, with the provisioner ebs.csi.eks.amazonaws.com and the parameter encrypted: \"true\". The cluster has none at first."
+  - "AWS upgrades the cluster when its Kubernetes version leaves standard support, about 14 months after release. If you set kubernetes_version, raise it before then, one minor version at a time; otherwise every run fails until you raise it."
+  - "An upgrade replaces the nodes and moves pods. Run more than one replica and set a pod disruption budget. Lowering kubernetes_version within 7 days of your own upgrade rolls the cluster back and replaces the nodes again."
+  - "Removing the cluster takes the platform team: it has deletion protection. First they delete its load balancers and volume claims from inside; volumes left behind stay and cost money."
+  - "A refused removal has already taken the workload's role, the deployers' access entries and the api_clients rules: pods lose the bucket and runners cannot reach the API. Put the item back in the app spec and run the pipeline."
+uses: [aws/object-store@0.1.0, aws/workload-role@0.1.0, aws/names@0.1.0]
+outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "cluster"
+    namespace:
+      type: string
+      description: "Kubernetes namespace of the workload that gets the cloud identity. Not one of Kubernetes itself (kube-)."
+      pattern: "^(?!kube-)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "default"
+    service_account:
+      type: string
+      description: "Kubernetes service account of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "app"
+    kubernetes_version:
+      type: string
+      description: "aws only: Kubernetes version, such as 1.36. Raise it one minor version at a time. Without it, AWS picks its default for a new cluster and later runs leave the version alone."
+      pattern: '^1\.[0-9]{2}$'
+    api_clients:
+      type: array
+      description: "aws only: private IPv4 ranges that may reach the cluster's API, such as that of your deploy runners. Without any, only the cluster itself can."
+      items:
+        type: string
+        pattern: "^(10[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])|192[.]168[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])|100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[0-9]|2[0-9]|3[0-2]))$"
+      default: []
+    deployers:
+      type: array
+      description: "aws only: ARNs of the IAM roles, in this account, that may deploy into the workload's namespace, such as a runner's. Never people. A deployer can run pods as the workload. Without any, nobody can deploy."
+      uniqueItems: true
+      items:
+        type: string
+        pattern: "^arn:aws:iam::[0-9]{12}:role/([A-Za-z0-9_+=,.@-]+/)*[A-Za-z0-9_+=,.@-]{1,64}$"
+        not:
+          type: string
+          pattern: "^[^/]*/(([Ff][Aa][Cc][Tt][Oo][Rr][Yy]|company/|aws-reserved/|aws-service-role/|.*AWSReservedSSO_).*|(.*/)?(stacksets-exec-.*|AWSCloudFormationStackSetExecutionRole|AWSControlTowerExecution|AWSAFTExecution|AWSAFTService|OrganizationAccountAccessRole))$"
+      default: []

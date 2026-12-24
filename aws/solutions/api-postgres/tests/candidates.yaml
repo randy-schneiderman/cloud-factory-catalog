@@ -1,0 +1,31 @@
+certificate_arn:
+  - arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000
+  - arn:aws:acm:us-east-1:222233334444:certificate/
+  - arn:aws:iam::222233334444:server-certificate/api
+  - arn:aws:acm:us-east-1:2222:certificate/0a1b2c3d-0000-0000-0000-000000000000
+hostname:
+  - orders.acme.example
+  - a.b.c-d.example
+  - orders
+  - Orders.acme.example
+  - "*.acme.example"
+  - https://orders.acme.example
+  - orders.acme.example.
+  - -orders.acme.example
+client_cidrs:
+  - [10.0.0.0/8]
+  - [10.20.0.0/16, 172.16.0.0/12, 172.31.255.0/24, 192.168.0.0/16, 100.64.0.0/10, 100.127.0.1/32]
+  - [0.0.0.0/0]
+  - [10.0.0.0/7]
+  - [10.20.0.0/16, 8.8.8.0/24]
+  - [172.16.0.0/11]
+  - [172.32.0.0/16]
+  - [192.168.0.0/15]
+  - [192.169.0.0/16]
+  - [100.64.0.0/9]
+  - [100.128.0.0/16]
+  - [10.0.0.256/32]
+  - [10.0.0.0/33]
+  - [10.0.0.0]
+  - ["fd00::/8"]
+  - [""]

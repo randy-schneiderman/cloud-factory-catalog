@@ -1,0 +1,26 @@
+refusals:
+  - set: {variables: {DATABASE_HOST: x}}
+    says: ["must not set DATABASE_HOST"]
+  - set: {client_cidrs: [10.20.0.0/16, 0.0.0.0/0]}
+    says: ["client_cidrs", "Refused: 0.0.0.0/0"]
+  # Each of the two modules says so itself, before anything is made.
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}
+        guardrails: {}
+    says: ["The service api", "needs subnets in two zones"]
+  - set:
+      context:
+        boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}
+        naming: {pattern: "acme-orders-dev-{resource}"}
+        tags: {}
+        network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}
+        guardrails: {}
+    says: ["The database api", "needs subnets in two zones"]
+  - set: {certificate_arn: "arn:aws:acm:us-east-1:222233334444:certificate/0a1b2c3d-0000-0000-0000-000000000000"}
+    says: ["go together", "hostname is missing"]
+  - set: {hostname: orders.acme.example}
+    says: ["go together", "certificate_arn is missing"]
