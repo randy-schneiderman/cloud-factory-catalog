@@ -48,14 +48,14 @@ documentation and from other people's reports. Try every statement in a test acc
 | Role | AWS managed policy |
 |---|---|
 | `reader` | `ReadOnlyAccess`, less the data: see [What people can read](#what-people-can-read) |
-| `auditor` | `SecurityAudit`, less the same |
+| `auditor` | `SecurityAudit`, less the data too |
 | `billing_reader` | `AWSBillingReadOnlyAccess` |
 
 ## What people can read
 
 A `reader` or `auditor` sees resources and their settings, never the data inside them, nor the
 Terraform state. Both AWS policies read more than that, so an inline policy on the permission set
-denies it. `data_reads` in `access.tf` is the full list.
+denies it. `data_reads` and `settings_reads` in `access.tf` are the full lists.
 
 | Denied | Examples |
 |---|---|
@@ -65,13 +65,17 @@ denies it. `data_reads` in `access.tf` is the full list.
 | Disks and screens | blocks of EBS snapshots, screenshots of instances |
 | Secrets | Secrets Manager, SSM parameter values, output of SSM commands, Windows passwords, API keys |
 | Code and images | Lambda code and layers, ECR layers, CodeCommit files, packages |
-| Environment and start-up scripts | see below |
 | People and AI services | Cognito users, device positions, transcripts, what agents remember |
+| Environment and start-up scripts, to a `reader` only | see below |
 
 AWS shows environment variables and user data only with the rest of a resource's settings, so these
-are hidden whole: Lambda functions and their configuration, ECS task definitions, launch templates,
-CodeBuild projects and builds, Batch job definitions, Elastic Beanstalk settings. The console's
-list of Lambda functions stays empty.
+are hidden from a `reader` whole: Lambda functions and their configuration, ECS task definitions,
+launch templates, CodeBuild projects and builds, Batch job definitions, Elastic Beanstalk settings.
+The console's list of Lambda functions stays empty for them.
+
+**An `auditor` does see environment variables and start-up scripts**, because checking settings is
+their job. So secrets belong in Secrets Manager, never in an environment variable or a script. The
+code of a function stays hidden from both.
 
 Still visible:
 
@@ -83,12 +87,13 @@ Still visible:
 - billing, for a `billing_reader`. Its policy has no denial
 
 **This is a list of what is denied, so it can miss something.** AWS adds services and actions to both
-policies without notice. The list was made from public write-ups and from memory, not from the text of
+policies without notice. The lists were made from public write-ups and from memory, not from the text of
 the two policies. So:
 
 - before the first real use, sign in as a `reader` and as an `auditor` in a test account, and try to
-  read an object, the state, a DynamoDB item, a parameter and a Lambda function. Each must be refused
-- once a year, and when a team starts to use a new service, compare the list with the current text of
+  read an object, the state, a DynamoDB item, a parameter and the code of a Lambda function. Each must
+  be refused, and to the `reader` also the function's settings
+- once a year, and when a team starts to use a new service, compare the lists with the current text of
   both policies
 
 ## What the SCP stops

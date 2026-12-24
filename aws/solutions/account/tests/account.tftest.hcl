@@ -680,7 +680,7 @@ run "no_data" {
   assert {
     condition = alltrue([
       for p in aws_ssoadmin_permission_set_inline_policy.no_data :
-      one([for s in jsondecode(p.inline_policy).Statement : s.Resource if s.Sid == "Data"]) == "*"
+      alltrue([for s in jsondecode(p.inline_policy).Statement : s.Resource == "*" if s.Sid != "ApiKeys"])
     ])
     error_message = "data is denied on every resource, the state bucket included"
   }
@@ -694,16 +694,12 @@ run "no_data" {
         "athena:GetCalculationExecution*",
         "athena:GetQuery*",
         "athena:GetSession*",
-        "autoscaling:DescribeLaunchConfigurations",
-        "batch:DescribeJobDefinitions",
         "bedrock:GetAgentMemory",
         "bedrock:GetInvocationStep",
         "bedrock:Retrieve*",
         "cassandra:Select",
         "codeartifact:GetPackageVersionAsset",
         "codeartifact:ReadFromRepository",
-        "codebuild:BatchGetBuilds",
-        "codebuild:BatchGetProjects",
         "codecommit:GetBlob",
         "codecommit:GetFile",
         "codecommit:GitPull",
@@ -722,17 +718,12 @@ run "no_data" {
         "dynamodb:Query",
         "dynamodb:Scan",
         "ebs:GetSnapshotBlock",
-        "ec2:DescribeInstanceAttribute",
-        "ec2:DescribeLaunchTemplateVersions",
         "ec2:GetConsoleScreenshot",
-        "ec2:GetLaunchTemplateData",
         "ec2:GetPasswordData",
         "ecr-public:BatchGetImage",
         "ecr-public:GetDownloadUrlForLayer",
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer",
-        "ecs:DescribeTaskDefinition",
-        "elasticbeanstalk:DescribeConfigurationSettings",
         "es:ESHttp*",
         "geo:BatchGetDevicePosition",
         "geo:GetDevicePosition*",
@@ -753,10 +744,7 @@ run "no_data" {
         "lakeformation:GetDataAccess",
         "lakeformation:GetWorkUnitResults",
         "lambda:GetFunction",
-        "lambda:GetFunctionConfiguration",
         "lambda:GetLayerVersion*",
-        "lambda:ListFunctions",
-        "lambda:ListVersionsByFunction",
         "mediastore:GetObject",
         "neptune-db:GetStreamRecords",
         "neptune-db:ReadDataViaQuery",
@@ -794,7 +782,32 @@ run "no_data" {
         "transcribe:Get*",
       ])
     ])
-    error_message = "every action that reads data is denied, and nothing else"
+    error_message = "every action that reads data is denied to both roles, and nothing else"
+  }
+  # An auditor checks configuration, so only a reader is kept from the settings that hold environment
+  # variables and start-up scripts.
+  assert {
+    condition = {
+      for role, p in aws_ssoadmin_permission_set_inline_policy.no_data :
+      role => toset(flatten([for s in jsondecode(p.inline_policy).Statement : s.Action if s.Sid == "Settings"]))
+      } == {
+      auditor = toset([])
+      reader = toset([
+        "autoscaling:DescribeLaunchConfigurations",
+        "batch:DescribeJobDefinitions",
+        "codebuild:BatchGetBuilds",
+        "codebuild:BatchGetProjects",
+        "ec2:DescribeInstanceAttribute",
+        "ec2:DescribeLaunchTemplateVersions",
+        "ec2:GetLaunchTemplateData",
+        "ecs:DescribeTaskDefinition",
+        "elasticbeanstalk:DescribeConfigurationSettings",
+        "lambda:GetFunctionConfiguration",
+        "lambda:ListFunctions",
+        "lambda:ListVersionsByFunction",
+      ])
+    }
+    error_message = "a reader does not see environment variables or start-up scripts, and an auditor does"
   }
   assert {
     condition = alltrue([

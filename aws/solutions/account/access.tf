@@ -97,20 +97,6 @@ locals {
     "ecr-public:GetDownloadUrlForLayer",
     "lambda:GetFunction",
     "lambda:GetLayerVersion*",
-    # Environment variables and start-up scripts, where secrets often end up. AWS shows them only together
-    # with the rest of the settings.
-    "autoscaling:DescribeLaunchConfigurations",
-    "batch:DescribeJobDefinitions",
-    "codebuild:BatchGetBuilds",
-    "codebuild:BatchGetProjects",
-    "ec2:DescribeInstanceAttribute",
-    "ec2:DescribeLaunchTemplateVersions",
-    "ec2:GetLaunchTemplateData",
-    "ecs:DescribeTaskDefinition",
-    "elasticbeanstalk:DescribeConfigurationSettings",
-    "lambda:GetFunctionConfiguration",
-    "lambda:ListFunctions",
-    "lambda:ListVersionsByFunction",
     # People, devices and what AI services read or remember.
     "bedrock:GetAgentMemory",
     "bedrock:GetInvocationStep",
@@ -128,6 +114,24 @@ locals {
     "ses:ListContacts",
     "textract:Get*",
     "transcribe:Get*",
+  ]
+
+  # Settings with environment variables or start-up scripts, where secrets often end up. AWS shows
+  # those only together with the rest of the settings. Denied to a reader, but not to an auditor, whose
+  # work is to check settings.
+  settings_reads = [
+    "autoscaling:DescribeLaunchConfigurations",
+    "batch:DescribeJobDefinitions",
+    "codebuild:BatchGetBuilds",
+    "codebuild:BatchGetProjects",
+    "ec2:DescribeInstanceAttribute",
+    "ec2:DescribeLaunchTemplateVersions",
+    "ec2:GetLaunchTemplateData",
+    "ecs:DescribeTaskDefinition",
+    "elasticbeanstalk:DescribeConfigurationSettings",
+    "lambda:GetFunctionConfiguration",
+    "lambda:ListFunctions",
+    "lambda:ListVersionsByFunction",
   ]
 }
 
@@ -157,7 +161,7 @@ resource "aws_ssoadmin_permission_set_inline_policy" "no_data" {
   permission_set_arn = aws_ssoadmin_permission_set.this[each.key].arn
   inline_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid      = "Data"
         Effect   = "Deny"
@@ -176,7 +180,15 @@ resource "aws_ssoadmin_permission_set_inline_policy" "no_data" {
           "arn:aws:apigateway:*::/usageplans/*/keys/*",
         ]
       },
-    ]
+      ],
+      # A for expression, because both branches of a conditional must have the same type.
+      [for role in ["reader"] : {
+        Sid      = "Settings"
+        Effect   = "Deny"
+        Action   = local.settings_reads
+        Resource = "*"
+      } if role == each.key],
+    )
   })
 }
 
