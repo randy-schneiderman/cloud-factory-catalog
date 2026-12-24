@@ -1,0 +1,64 @@
+schema: catalog-item/v1
+item: azure/data-landing-zone
+tier: blueprint
+version: 0.1.0
+fits: Private Data Lake Storage for incoming and curated files, and Synapse serverless SQL to query them, for the identities you name. Everything is reached from the company network only
+needs_network: true
+uses: [azure/names@0.1.0, azure/object-store@0.1.0, azure/private-endpoint@0.1.0]
+outputs: [landing_storage, curated_storage, warehouse]
+notes:
+  - "All private: load and query from the company network, where the blob, dfs and Synapse sql names must resolve to the private endpoints (setting private_dns_zones, or the company's own automation)."
+  - "No storage access until named, by Entra object ID: ingest_identities read, write and delete landing files; transform_identities read landing and write curated; reader_identities (groups too) read curated. Another item's service_identity is such an ID: write it out."
+  - "Load a file with an Entra token to the URL in landing_storage (https://<account>.dfs.core.windows.net/landing), such as azcopy or an Azure storage SDK. There are no keys or passwords. transform_identities write to curated_storage the same way, not through SQL."
+  - "To query, set sql_admin to the object ID of a managed identity or service principal. It connects to warehouse (serverless SQL, database master) with an Entra token and runs once per container: CREATE CREDENTIAL [<URL in landing_storage>] WITH IDENTITY='Managed Identity'"
+  - "Then: SELECT TOP 10 * FROM OPENROWSET(BULK '<URL in landing_storage>/file.csv', FORMAT='CSV', PARSER_VERSION='2.0', HEADER_ROW=TRUE) AS r. The workspace reads the file for it, so it needs no storage role. Through SQL, files can only be read."
+  - "For others to query, sql_admin runs CREATE LOGIN [name] FROM EXTERNAL PROVIDER, then grants it ADMINISTER BULK OPERATIONS and REFERENCES on the credential. So sql_admin can let anyone read all files: name an identity you trust with that."
+  - "Files in landing move to the archive tier after archive_after_days. They can't be read or queried until moved back, which takes hours, and deleting one within 180 days of the move costs as 180."
+  - "An identity in ingest_identities can also overwrite or delete landing files. An overwrite can't be undone here: use a new name for each load. A deleted file can be restored for 30 days."
+  - "Never change name: a new one means new, empty resources, and the plan is refused."
+  - "Removal needs the platform team, so ask first. Azure's policy refuses to delete the containers: the run fails, data and workspace stay, but the named identities lose access. Put the item back and run to restore it."
+  - "Synapse makes a resource group of its own. If the first run fails on required tags there, ask the platform team for an exception to required_tags for this boundary, then run again."
+  - "Not tried live: the SQL sign-in. If sql_admin gets 'Login failed for user <token-identified principal>' or may not query, tell the platform team; the item's README says what to try."
+settings:
+  type: object
+  additionalProperties: false
+  required: []
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "data"
+    archive_after_days:
+      type: integer
+      description: "Days after which files in landing storage move to an archive class."
+      minimum: 30
+      maximum: 3650
+      default: 90
+    ingest_identities:
+      type: array
+      items: {type: string, pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+      default: []
+      description: "azure only: object IDs of managed identities or service principals that read, write and delete files in landing."
+    transform_identities:
+      type: array
+      items: {type: string, pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+      default: []
+      description: "azure only: object IDs of managed identities or service principals that read landing and write curated files."
+    reader_identities:
+      type: array
+      items: {type: string, pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+      default: []
+      description: "azure only: object IDs of identities or groups that read curated files."
+    sql_admin:
+      type: string
+      description: "azure only: object ID of the managed identity or service principal that administers the SQL endpoint and lets others query. A person or group is refused. It can let anyone read all the files here."
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    subnet:
+      type: string
+      description: "azure only: name of the subnet for the private endpoints; by default the network's first one."
+    private_dns_zones:
+      type: object
+      description: "azure only: private DNS zones by name, as resource IDs. Leave it empty if your company registers private endpoints itself."
+      additionalProperties: {type: string}
+      default: {}

@@ -1,0 +1,64 @@
+- run: wiring
+  expect:
+    azurerm_role_assignment.app["openai"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.CognitiveServices/accounts/mock
+      role_definition_name: Cognitive Services OpenAI User
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["search"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock
+      role_definition_name: Search Index Data Contributor
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["index"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock
+      role_definition_name: factory-search-index-acme-orders-dev
+      principal_id: 88888888-8888-8888-8888-888888888888
+    azurerm_role_assignment.app["documents"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Storage/storageAccounts/mockaccount/blobServices/default/containers/mock
+      role_definition_name: Storage Blob Data Reader
+      principal_id: 88888888-8888-8888-8888-888888888888
+    module.identity.azurerm_user_assigned_identity.this:
+      name: acme-orders-dev-one
+    module.identity.azurerm_role_assignment.this["registry"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders
+      role_definition_name: AcrPull
+      principal_id: 88888888-8888-8888-8888-888888888888
+    module.documents.azurerm_storage_account.this:
+      public_network_access: Disabled
+      shared_access_key_enabled: false
+      allow_nested_items_to_be_public: false
+      is_hns_enabled: false
+    module.openai_endpoint.azurerm_private_endpoint.registered[0]:
+      name: acme-orders-dev-one-openai
+      subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/data
+      private_service_connection: [{private_connection_resource_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.CognitiveServices/accounts/mock, subresource_names: [account]}]
+      private_dns_zone_group: [{private_dns_zone_ids: [/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/dns/providers/Microsoft.Network/privateDnsZones/privatelink.openai.azure.com]}]
+    module.search_endpoint.azurerm_private_endpoint.registered[0]:
+      name: acme-orders-dev-one-search
+      subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/data
+      private_service_connection: [{private_connection_resource_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Search/searchServices/mock, subresource_names: [searchService]}]
+      private_dns_zone_group: [{private_dns_zone_ids: [/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/dns/providers/Microsoft.Network/privateDnsZones/privatelink.search.windows.net]}]
+    module.blob_endpoint.azurerm_private_endpoint.registered[0]:
+      name: acme-orders-dev-one-blob
+      subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/data
+      private_service_connection: [{private_connection_resource_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Storage/storageAccounts/mockaccount, subresource_names: [blob]}]
+      private_dns_zone_group: [{private_dns_zone_ids: [/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/dns/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net]}]
+    module.service.azurerm_container_app_environment.this:
+      infrastructure_subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers
+      internal_load_balancer_enabled: true
+      public_network_access: Disabled
+    module.service.azurerm_private_dns_zone_virtual_network_link.this:
+      virtual_network_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev
+    module.service.azurerm_container_app.this:
+      identity: [{type: UserAssigned, identity_ids: [/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock]}]
+      registry: [{server: acmeorders.azurecr.io, identity: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.ManagedIdentity/userAssignedIdentities/mock}]
+      ingress: [{target_port: 3000, external_enabled: true, allow_insecure_connections: false}]
+      template: [{container: [{image: "acmeorders.azurecr.io/docs:2", cpu: 2, memory: 4Gi, liveness_probe: [{path: /up}], env: [{name: AZURE_CLIENT_ID}, {name: AZURE_OPENAI_ENDPOINT}, {name: DOCUMENTS_STORAGE}, {name: EMBEDDING_MODEL, value: other-embedding}, {name: LOG_LEVEL, value: info}, {name: MODEL, value: other.model}, {name: SEARCH_ENDPOINT}]}]}]
+  absent:
+    - module.openai_endpoint.azurerm_private_endpoint.unregistered[0]
+    - module.search_endpoint.azurerm_private_endpoint.unregistered[0]
+    - module.blob_endpoint.azurerm_private_endpoint.unregistered[0]
+- run: defaults
+  expect:
+    module.openai_endpoint.azurerm_private_endpoint.unregistered[0]:
+      subnet_id: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps
+  absent: ['module.identity.azurerm_role_assignment.this']

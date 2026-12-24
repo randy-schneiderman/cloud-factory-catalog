@@ -1,0 +1,2 @@
+image: registry.example.com/orders:1
+app_subnet: containers

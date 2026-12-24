@@ -1,0 +1,8 @@
+- run: backups
+  expect:
+    module.identity.azurerm_user_assigned_identity.this:
+      name: acme-orders-dev-vm
+      resource_group_name: acme-orders-dev-vm
+      location: eastus
+      tags: {app: orders}
+  absent: ['module.identity.azurerm_role_assignment.this']

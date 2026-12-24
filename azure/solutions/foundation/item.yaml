@@ -1,0 +1,12 @@
+schema: catalog-item/v1
+item: azure/foundation
+tier: solution
+version: 0.1.0
+fits: The management group hierarchy and the company's own Azure Policy definitions, run by the factory
+needs_network: false
+uses: [azure/names@0.1.0]
+outputs: [place_ids]
+settings:
+  type: object
+  additionalProperties: false
+  properties: {}

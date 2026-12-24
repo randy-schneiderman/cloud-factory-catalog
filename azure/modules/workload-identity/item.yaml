@@ -1,0 +1,16 @@
+schema: catalog-item/v1
+item: azure/workload-identity
+tier: module
+version: 0.1.0
+fits: A managed identity for a workload, with its role assignments
+needs_network: false
+uses: []
+outputs: [id, client_id, principal_id, grants]
+settings:
+  type: object
+  additionalProperties: false
+  required: [name, grants, resource_group]
+  properties:
+    name: {type: string}
+    grants: {type: object}
+    resource_group: {type: string}

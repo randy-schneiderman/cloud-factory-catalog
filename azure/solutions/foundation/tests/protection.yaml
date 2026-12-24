@@ -1,0 +1,59 @@
+# Every resource and module call: one more grant, trust or key would widen what a
+# team can do.
+resources:
+  - azurerm_management_group.level1
+  - azurerm_management_group.level2
+  - azurerm_management_group.level3
+  - azurerm_management_group.level4
+  - azurerm_management_group.level5
+  - azurerm_policy_definition.this
+  - azurerm_management_group_policy_assignment.this
+  - module.definition_name
+  - module.assignment_name
+# A place removed or renamed stops the plan before any policy on it is removed.
+prevent_destroy:
+  - azurerm_management_group.level1
+  - azurerm_management_group.level2
+  - azurerm_management_group.level3
+  - azurerm_management_group.level4
+  - azurerm_management_group.level5
+# A policy is not off while it is replaced.
+create_before_destroy:
+  - azurerm_policy_definition.this
+  - azurerm_management_group_policy_assignment.this
+# Which subscriptions are in a group is `account`'s business.
+ignore_changes:
+  azurerm_management_group.level1: [subscription_ids]
+  azurerm_management_group.level2: [subscription_ids]
+  azurerm_management_group.level3: [subscription_ids]
+  azurerm_management_group.level4: [subscription_ids]
+  azurerm_management_group.level5: [subscription_ids]
+# An argument the definition was not given is null in the plan and "" once made.
+reads_only:
+  azurerm_management_group_policy_assignment.this:
+    azurerm_policy_definition.this: [id]
+refusals:
+  - set: {starting_point: "fresh"}
+    says: ["new or existing"]
+  - set: {company: "a"}
+    says: ["2 to 12 letters or digits"]
+  - set: {hierarchy: ["a/b", "a-b"]}
+    says: ["one name", "a/b", "a-b"]
+  - set: {hierarchy: ["a/b/c/d/e/f"]}
+    says: ["at most five levels", "a/b/c/d/e/f"]
+  - set: {hierarchy: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+    says: ["at most 90 characters"]
+  - set: {policies: [{"name": "lost", "place": "nowhere", "document": "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}"}]}
+    says: ["lost", "nowhere", "not in hierarchy"]
+  - set: {policies: [{"name": "extra", "place": "platform", "document": "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}, \"id\": \"x\"}"}]}
+    says: ["extra", "id is not a field"]
+  - set: {policies: [{"name": "dine", "place": "platform", "document": "{\"mode\": \"All\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deployIfNotExists\"}}}"}]}
+    says: ["dine", "need an identity"]
+  - set: {policies: [{"name": "open", "place": "platform", "document": "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}, \"parameters\": {\"p\": {\"type\": \"String\"}}}"}]}
+    says: ["open", "no defaultValue"]
+  - set: {policies: [{"name": "twice", "place": "platform", "document": "{\"mode\": \"All\", \"mode\": \"Indexed\", \"policyRule\": {\"then\": {\"effect\": \"deny\"}}}"}]}
+    says: ["twice", "names a field twice"]
+  - set: {policies: [{"name": "Same", "place": "platform", "document": "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}"}, {"name": "same", "place": "platform", "document": "{\"mode\": \"Indexed\", \"policyRule\": {\"if\": {\"field\": \"location\", \"equals\": \"westus\"}, \"then\": {\"effect\": \"deny\"}}}"}]}
+    says: ["one name", "case"]
+  - set: {starting_point: existing, org: {root_id: x, billing_id: x}}
+    says: [org.parent_id, nothing is created outside it]

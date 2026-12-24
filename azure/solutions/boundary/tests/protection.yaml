@@ -1,0 +1,79 @@
+# Every resource: one more grant or trust would widen what a team can do.
+resources:
+  - azurerm_federated_identity_credential.github
+  - azurerm_management_lock.factory
+  - azurerm_resource_group.factory
+  - azurerm_role_assignment.data
+  - azurerm_role_assignment.deploy
+  - azurerm_role_assignment.grants
+  - azurerm_role_definition.deploy
+  - azurerm_role_definition.search_index
+  - azurerm_role_definition.subnet_join
+  - azurerm_storage_account.state
+  - azurerm_storage_container.state
+  - azurerm_user_assigned_identity.deploy
+  - terraform_data.applied
+  - terraform_data.trusted
+  - time_sleep.role_removed
+prevent_destroy:
+  - azurerm_resource_group.factory
+  - azurerm_storage_account.state
+  - azurerm_storage_container.state
+# The role goes, then the wait ends, then the lock goes, before anything in the group changes.
+no_create_before_destroy:
+  - azurerm_management_lock.factory
+  - azurerm_role_assignment.data
+  - azurerm_role_assignment.deploy
+  - azurerm_role_assignment.grants
+  - terraform_data.trusted
+  - time_sleep.role_removed
+# A tag that a company policy adds would otherwise be a change in the locked group in every run.
+ignore_changes:
+  azurerm_resource_group.factory: [tags]
+  azurerm_storage_account.state: [tags]
+  azurerm_user_assigned_identity.deploy: [tags]
+# The role goes and the wait runs for every change under the lock, also when the lock is missing.
+replace_triggered_by:
+  azurerm_management_lock.factory:
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - terraform_data.trusted
+  time_sleep.role_removed:
+    - azurerm_management_lock.factory
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - terraform_data.trusted
+  azurerm_role_assignment.deploy: [terraform_data.trusted, time_sleep.role_removed]
+depends_on:
+  # The lock comes after everything in the group, and every right after the lock.
+  azurerm_management_lock.factory:
+    - azurerm_federated_identity_credential.github
+    - azurerm_resource_group.factory
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - azurerm_user_assigned_identity.deploy
+    - terraform_data.trusted
+  time_sleep.role_removed: [azurerm_management_lock.factory, terraform_data.trusted]
+  azurerm_role_assignment.data: [azurerm_management_lock.factory]
+  azurerm_role_assignment.deploy: [time_sleep.role_removed, terraform_data.trusted]
+  azurerm_role_assignment.grants: [azurerm_management_lock.factory]
+  terraform_data.applied:
+    - azurerm_federated_identity_credential.github
+    - azurerm_management_lock.factory
+    - azurerm_role_assignment.data
+    - azurerm_role_assignment.deploy
+    - azurerm_role_assignment.grants
+    - azurerm_role_definition.deploy
+    - azurerm_role_definition.search_index
+    - azurerm_role_definition.subnet_join
+    - azurerm_storage_account.state
+    - azurerm_storage_container.state
+    - terraform_data.trusted
+    - time_sleep.role_removed
+refusals:
+  - set: {deploy_subject: "repo:acme/orders:environment:dev"}
+    says: ["deploy_subject", "nothing left open"]
+  - set: {state_bucket: "acme-orders-dev"}
+    says: ["state_bucket", "3 to 24 lower-case letters and digits"]
+  - set: {network: {id: "/subscriptions/99999999-0000-0000-0000-00000000000a/resourceGroups/n/providers/Microsoft.Network/virtualNetworks/v", subnets: []}}
+    says: ["network.id", "own subscription"]

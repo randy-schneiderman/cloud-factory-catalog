@@ -1,0 +1,54 @@
+schema: catalog-item/v1
+item: azure/kubernetes-service
+tier: solution
+version: 0.1.0
+fits: A private Kubernetes cluster (AKS) on the company network, with a cloud identity and storage for one workload. The subnet needs a route to a firewall first. Nobody can deploy into it until deployers names the identity of a runner on that network, since GitHub's own runners can't reach it. No public load balancers while public_ip is denied
+needs_network: true
+notes:
+  - "Before the first run the network team gives the subnet a route table that sends 0.0.0.0/0 to a firewall. The firewall must allow what AKS needs, your image registry, login.microsoftonline.com and your storage. Without the route the plan fails."
+  - "Nobody can deploy until deployers names a managed identity or service principal, never a person or group, such as a vm-backup use's instance_identity. Run kubectl or Helm on a runner in the company network. The factory's deploy identity makes the cluster but has no right in it."
+  - "A deployer may edit most things in namespace, read its secrets and run pods as the workload. Any pod can act as the node's identity (metadata endpoint). Pods share nodes: a privileged or hostNetwork one reaches past the namespace. Ask for label pod-security.kubernetes.io/enforce: baseline."
+  - "On the runner: az login --identity, az aks get-credentials with the cluster's name and resource group, then kubelogin convert-kubeconfig -l msi. The group is named like the cluster; az aks list shows both."
+  - "A deployer can't make namespaces, roles or custom resource types, and probably no custom resources, so a Helm chart with them fails. The platform team makes a namespace other than default once, giving itself Azure Kubernetes Service RBAC Cluster Admin on the cluster for that time."
+  - 'The workload: make the service account with the annotation azure.workload.identity/client-id set to workload_identity, label its pods azure.workload.identity/use: "true", and use an Azure client library. Pods must run in namespace as service_account.'
+  - "That identity may read, write and delete blobs in the storage account backend_storage; this item gives it no other right. Use its container data. Anyone who can make pods in that namespace can use it."
+  - 'While public_ip is denied, only internal load balancers work: give a LoadBalancer Service the annotation service.beta.kubernetes.io/azure-load-balancer-internal: "true".'
+  - "Any pod can act as the node's identity: AcrPull goes only on a registry whose images every pod may read. Its owner grants it to: az aks show -g <group> -n <cluster_name> --query identityProfile.kubeletidentity.objectId -o tsv. Volumes: managed disks, not Azure Files. The cluster has no backup."
+  - "Azure adds and removes nodes as pods need them, and upgrades at weekends (UTC). Run two or more replicas with a disruption budget. If you set kubernetes_version, raise it before its support ends, about a year after release, one version at a time."
+  - "The subscription needs a quota of at least 20 vCPUs in the region, 12 of them for D4s v5 machines. Two of those always run, for the cluster's own parts."
+  - "Removal needs the platform team's policy exemptions, so ask first: unprepared, the run fails after cutting the workload's sign-in. Running pods lose storage as tokens expire, deployers lose access. Put the item back and run again. Changing name or subnet fails."
+uses: [azure/object-store@0.1.0, azure/workload-identity@0.1.0]
+outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
+settings:
+  type: object
+  additionalProperties: false
+  required: []
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "cluster"
+    namespace:
+      type: string
+      description: "Kubernetes namespace of the workload that gets the cloud identity. Not one of Kubernetes itself (kube-)."
+      pattern: "^(?!kube-)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "default"
+    service_account:
+      type: string
+      description: "Kubernetes service account of the workload that gets the cloud identity."
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      default: "app"
+    subnet:
+      type: string
+      description: "azure only: name of the subnet for the cluster; by default the network's first one. Its route table must lead to a firewall. Never change it later."
+    kubernetes_version:
+      type: string
+      description: "azure only: Kubernetes version to stay on, such as 1.34. Left out, Azure picks one and moves the cluster on by itself."
+      pattern: "^1\\.[0-9]{2}$"
+    deployers:
+      type: array
+      items: {type: string, pattern: "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"}
+      uniqueItems: true
+      default: []
+      description: "azure only: object (principal) IDs of the managed identities or service principals that may deploy into namespace, never of people or groups. Each once. Empty: nobody can."

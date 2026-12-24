@@ -1,0 +1,23 @@
+- run: wiring
+  expect:
+    module.control_plane.azurerm_user_assigned_identity.this:
+      name: acme-orders-dev-one-cluster
+      resource_group_name: acme-orders-dev-one
+      tags: {app: orders}
+    module.control_plane.azurerm_role_assignment.this["subnet"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/data
+      role_definition_name: factory-subnet-join-acme-orders-dev
+      principal_id: 11111111-aaaa-1111-1111-111111111111
+    module.workload.azurerm_user_assigned_identity.this:
+      name: acme-orders-dev-one
+      resource_group_name: acme-orders-dev-one
+      tags: {app: orders}
+    module.workload.azurerm_role_assignment.this["storage"]:
+      scope: /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/mock/providers/Microsoft.Storage/storageAccounts/mockaccount
+      role_definition_name: Storage Blob Data Contributor
+      principal_id: 22222222-bbbb-2222-2222-222222222222
+    module.backend.azurerm_storage_account.this:
+      resource_group_name: acme-orders-dev-one
+      tags: {app: orders}
+    module.backend.azurerm_storage_container.this["data"]:
+      name: data

@@ -1,0 +1,63 @@
+schema: catalog-item/v1
+item: azure/vm-backup
+tier: solution
+version: 0.1.0
+fits: A private Ubuntu 24.04 LTS virtual machine on the company network, with instant-restore snapshots and daily backups in an immutable vault. Needs your public SSH key. Restoring is done by hand by the platform team
+needs_network: true
+uses: [azure/workload-identity@0.1.0]
+outputs: [instance_id, private_ip, instance_identity]
+notes:
+  - "Ubuntu 24.04 LTS, patching is yours. No public address: SSH from the company network as azureuser with your key, which gives root. No Entra sign-in: Azure does not log who used a key, and a leaver's key works until removed on the VM. The network reaches every open port."
+  - "Before the first apply: the region needs availability zones, and the network team must give the subnet a way out (NAT or firewall) if the VM downloads anything. New subnets have none."
+  - "disk_gb is at least 30; lowering it fails the run and leaves the VM stopped. A size change stops the VM; a refused one leaves it off until the platform team starts it. Changing name or ssh_public_key fails the plan. backup_days can rise, not fall."
+  - "cloud_init runs once per VM, and may run again on a restored one: never format or overwrite data there. No secrets in it or its output: boot diagnostics, which the team probably cannot read, and the VM's logs can show them."
+  - "After the first 23:00 UTC run, ask the platform team to check for a restore point and route the vault's job alerts to someone: until then nobody is told of a failed backup. Then try a restore; deleting the restored VM needs an exemption."
+  - "Only the platform team restores, with rights on the vault, a target group, the subnet and a staging account: arrange it early. Removing that account needs exemptions. A restored copy starts the same services, so jobs could run twice."
+  - "Disks are encrypted at rest; the host's cache is not (no encryption at host). instance_identity has no role: ask the platform team to assign what it needs."
+  - "Removal needs the platform team, so ask first: they exempt the VM from factory-keep-data and turn off vault immutability, then you take the item out. Azure keeps the backups 14 days or longer, as your company set it. Until then runs fail at the vault but apply other changes."
+  - "Taken out unprepared, the run fails and deletes nothing once a restore point exists. Before that the VM stays but loses backup protection: put the item back the same day, which restores it in one run, and tell the platform team."
+settings:
+  type: object
+  additionalProperties: false
+  required: [ssh_public_key]
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000
+    ssh_public_key:
+      type: string
+      description: "azure only: public SSH key (RSA of at least 2048 bits, or ed25519) that signs in as azureuser, with root rights. A public key is not a secret. It cannot be changed later."
+      pattern: "^(ssh-rsa|ssh-ed25519) AAAA[A-Za-z0-9+/]+={0,3}( [ -~]*)?$"
+    subnet:
+      type: string
+      description: "azure only: name of the subnet for the machine's address; by default the network's first one."

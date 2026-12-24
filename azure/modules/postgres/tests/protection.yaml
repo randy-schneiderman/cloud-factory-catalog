@@ -1,0 +1,25 @@
+# One more administrator or firewall rule would open the database. Terraform would try to
+# delete a database as a resource, with its data, before the server.
+resources:
+  - azurerm_postgresql_flexible_server.this
+  - azurerm_postgresql_flexible_server_configuration.tls
+  - azurerm_postgresql_flexible_server_configuration.log
+  - azurerm_postgresql_flexible_server_active_directory_administrator.app
+  - module.name
+  - module.endpoint
+prevent_destroy:
+  - azurerm_postgresql_flexible_server.this
+# Azure grows the disk, and going back would replace the server. It also swaps the zones.
+ignore_changes:
+  azurerm_postgresql_flexible_server.this:
+    - storage_mb
+    - zone
+    - high_availability[0].standby_availability_zone
+depends_on:
+  # The identity that signs in outlives a refused deletion of the server.
+  azurerm_postgresql_flexible_server.this: [var.admin]
+  # The server takes one change at a time.
+  module.endpoint:
+    - azurerm_postgresql_flexible_server_active_directory_administrator.app
+    - azurerm_postgresql_flexible_server_configuration.tls
+    - azurerm_postgresql_flexible_server_configuration.log

@@ -1,0 +1,25 @@
+model:
+  - example-model
+  - a
+  - "-example"
+  - example/model
+  - example model
+model_version:
+  - "2000-01-01"
+  - "1"
+  - ""
+  - "1/2"
+embedding_model:
+  - example-embedding
+  - example/embedding
+  - "example-"
+ingest_identities:
+  - [11111111-aaaa-bbbb-cccc-111111111111]
+  - [11111111-AAAA-BBBB-CCCC-111111111111]
+  - ["group:11111111-aaaa-bbbb-cccc-111111111111"]
+  - [app@acme.com]
+registry:
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders/
+  - /subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acme-orders
+  - acmeorders.azurecr.io

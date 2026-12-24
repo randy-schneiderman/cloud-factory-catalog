@@ -1,0 +1,30 @@
+schema: catalog-item/v1
+item: azure/container-service
+tier: module
+version: 0.1.0
+fits: A container on Azure Container Apps that only the company network can reach. May need a public_ip exception until it is tried live
+needs_network: true
+uses: []
+outputs: [url]
+settings:
+  type: object
+  additionalProperties: false
+  required: [name, image, port, health_path, size, identity_id, app_subnet_id, network_id, resource_group]
+  properties:
+    name: {type: string}
+    image: {type: string, minLength: 1, maxLength: 512}
+    port: {type: integer, minimum: 1, maximum: 65535}
+    health_path: {type: string, pattern: "^/[A-Za-z0-9/_.-]*$"}
+    size: {type: string, enum: [small, medium, large]}
+    variables:
+      type: object
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        not: {type: string, pattern: "^(CONTAINER_APP_.*|IDENTITY_ENDPOINT|IDENTITY_HEADER)$"}
+      default: {}
+    identity_id: {type: string}
+    registry_server: {type: string, pattern: "^[a-z0-9-]+[.]azurecr[.]io$"}
+    app_subnet_id: {type: string}
+    network_id: {type: string}
+    resource_group: {type: string}
