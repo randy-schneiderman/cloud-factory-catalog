@@ -80,11 +80,9 @@ allow it too: `factory-permissions-boundary` allows everything but what protects
 - **Make tables with a location in the curated bucket**, then `INSERT INTO`. Either
   `CREATE EXTERNAL TABLE ... LOCATION 's3://<curated>/...'`, or an Iceberg table:
   `CREATE TABLE ... (...) LOCATION 's3://<curated>/...' TBLPROPERTIES ('table_type'='ICEBERG')`.
-- **A plain `CREATE TABLE AS SELECT` fails**, in `<warehouse>.transform`. These workgroups refuse a
-  location of its own for it, so its files would go to the query results and be deleted after 30
-  days, unreadable to readers. The transform policy denies writing there. A role that is in
-  `reader_identities` too must not run it in `<warehouse>`: nothing stops it there, and the table's
-  files are lost after 30 days.
+- **A plain `CREATE TABLE AS SELECT` fails.** These workgroups refuse a location of its own for it, so its
+  files would go to the query results and be deleted after 30 days, unreadable to readers. The transform
+  policy denies writing there, in both workgroups.
 - A query that reaches `query_limit_gb` is stopped, and Athena still charges for what it scanned.
 - Files in landing that moved to Glacier Instant Retrieval can still be queried at once, but reading
   them costs more, and one deleted or replaced within 90 days of the move is charged for the 90.

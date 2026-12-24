@@ -8,7 +8,7 @@ notes:
   - "Nobody can load or query until named. ingest_identities add files to landing; transform_identities read landing, write curated files and tables, and query; reader_identities read curated files and tables, and query."
   - "Name roles by ARN, written out: arn:aws:iam::<account>:role/<name>, as in another item's service_identity, instance_identity or workload_identity output. Same account, no path, not factory*. The role must exist and carry the factory's permissions boundary."
   - "Athena: readers use the workgroup in warehouse; transform roles use the workgroup <warehouse>.transform. The Glue databases are warehouse in lower case, - and . written as _, plus _landing and _curated."
-  - "Make tables with CREATE EXTERNAL TABLE and a LOCATION in your buckets (curated_storage for curated tables), or Iceberg: CREATE TABLE ... LOCATION ... TBLPROPERTIES ('table_type'='ICEBERG'). Then INSERT INTO. A plain CREATE TABLE AS SELECT fails for transforms; never run one as a reader."
+  - "Make tables with CREATE EXTERNAL TABLE and a LOCATION in your buckets (curated_storage for curated tables), or Iceberg: CREATE TABLE ... LOCATION ... TBLPROPERTIES ('table_type'='ICEBERG'). Then INSERT INTO. A plain CREATE TABLE AS SELECT fails."
   - "A query stops after scanning query_limit_gb gigabytes, and you still pay for what it scanned. Query results are deleted after 30 days."
   - "Files in landing move to S3 Glacier Instant Retrieval after archive_after_days: reading them then costs more, and a file deleted within 90 days of the move is still charged for them. A replaced file is kept 30 days."
   - "Before you remove or replace a role named here, take it out of the lists and run the pipeline: AWS does not delete a role that still has a policy of this item."

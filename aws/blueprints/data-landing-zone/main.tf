@@ -259,11 +259,11 @@ locals {
       ], local.query.transform, [
       # A plain CREATE TABLE AS SELECT stores the table's files here, where they are deleted after
       # 30 days, and readers cannot read them. Refused, so that it fails at once. The second /* leaves
-      # a manifest directly under tables/ alone. Not proven live.
+      # a manifest directly under tables/ alone. Both folders, for a role in both lists. Not proven live.
       {
         Effect   = "Deny"
         Action   = ["s3:PutObject"]
-        Resource = ["${module.results.arn}/transform/tables/*/*"]
+        Resource = [for folder in ["read", "transform"] : "${module.results.arn}/${folder}/tables/*/*"]
       },
     ])
 

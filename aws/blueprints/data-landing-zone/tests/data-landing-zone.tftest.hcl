@@ -118,7 +118,7 @@ run "policies" {
       { Effect = "Allow", Action = ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"], Resource = ["arn:aws:s3:::acme-orders-dev-data-query-results-222233334444"] },
       { Effect = "Allow", Action = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:ListMultipartUploadParts", "s3:PutObject"], Resource = ["arn:aws:s3:::acme-orders-dev-data-query-results-222233334444/transform/*"] },
       # The files of a CREATE TABLE AS SELECT would be deleted with the results.
-      { Effect = "Deny", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::acme-orders-dev-data-query-results-222233334444/transform/tables/*/*"] },
+      { Effect = "Deny", Action = ["s3:PutObject"], Resource = ["arn:aws:s3:::acme-orders-dev-data-query-results-222233334444/read/tables/*/*", "arn:aws:s3:::acme-orders-dev-data-query-results-222233334444/transform/tables/*/*"] },
     ]
     error_message = "transform reads landing, writes curated and the two databases' tables, and queries in its own workgroup, and nothing else"
   }
