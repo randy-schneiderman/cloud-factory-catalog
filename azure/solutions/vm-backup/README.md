@@ -219,6 +219,7 @@ To remove it on purpose:
 To have green runs sooner, the platform team can take what is left of the item (the vault and its policy,
 the restore point group and the main group) out of the Terraform state (`terraform state rm`), and delete
 it by hand once Azure lets go of the backups. Nothing else removes it then, so note it down.
+Until it is deleted, the item cannot be put back under the same name: Azure says that it already exists.
 
 Within the soft delete period the backups can be recovered (`az backup protection undelete`) and
 restored from, but the machine itself is gone.
