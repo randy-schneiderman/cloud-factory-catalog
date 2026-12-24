@@ -1,0 +1,57 @@
+schema: catalog-item/v1
+item: aws/data-landing-zone
+tier: blueprint
+version: 0.1.0
+fits: Storage and SQL queries for incoming data, with a landing bucket, a curated bucket, Glue tables and Athena, for the IAM roles you name
+needs_network: false
+notes:
+  - "Nobody can load or query until named. ingest_identities add files to landing; transform_identities read landing, write curated files and tables, and query; reader_identities read curated files and tables, and query."
+  - "Name roles by ARN, written out: arn:aws:iam::<account>:role/<name>, as in another item's service_identity output. Same account, no path, not factory*. The role must exist and carry the factory's permissions boundary."
+  - "Athena: readers use the workgroup in warehouse; transform roles use the workgroup <warehouse>.transform. The Glue databases are warehouse in lower case, - and . written as _, plus _landing and _curated."
+  - "Make tables with CREATE EXTERNAL TABLE and a LOCATION in your buckets (curated_storage for results), then INSERT INTO. A CREATE TABLE AS SELECT stores its files with query results, which are deleted after 30 days."
+  - "A query stops after scanning query_limit_gb gigabytes, and you still pay for what it scanned. Query results are deleted after 30 days."
+  - "Files in landing move to S3 Glacier Instant Retrieval after archive_after_days: reading them then costs more, and a file deleted within 90 days of the move is still charged for them. A replaced file is kept 30 days."
+  - "Before you remove or replace a role named here, take it out of the lists and run the pipeline: AWS does not delete a role that still has a policy of this item."
+  - "People with the factory's read access see that buckets and tables exist, but cannot read files or query results. To let someone read, name a role in reader_identities."
+  - "Two uses may name the same role. Each attaches its own policies, so taking the role out of one leaves what the other grants."
+  - "Never change name: a new one means new, empty resources, and the plan is refused."
+  - "Removal needs the platform team, so ask them first. A run with the item taken out fails at its lock, a log group, and removes nothing until they switch its protection off and empty the buckets."
+uses: [aws/names@0.1.0, aws/object-store@0.1.0]
+outputs: [landing_storage, curated_storage, warehouse]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "data"
+    archive_after_days:
+      type: integer
+      description: "Days after which files in landing storage move to an archive class."
+      minimum: 30
+      maximum: 3650
+      default: 90
+    ingest_identities:
+      type: array
+      items: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]{1,64}$", not: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[Ff][Aa][Cc][Tt][Oo][Rr][Yy]"}}
+      default: []
+      description: "aws only: ARNs of IAM roles that add files to landing."
+    transform_identities:
+      type: array
+      items: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]{1,64}$", not: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[Ff][Aa][Cc][Tt][Oo][Rr][Yy]"}}
+      default: []
+      description: "aws only: ARNs of IAM roles that read landing, write curated files and tables and run queries."
+    reader_identities:
+      type: array
+      items: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]{1,64}$", not: {type: string, pattern: "^arn:aws:iam::[0-9]{12}:role/[Ff][Aa][Cc][Tt][Oo][Rr][Yy]"}}
+      default: []
+      description: "aws only: ARNs of IAM roles that read curated files and tables and run queries."
+    query_limit_gb:
+      type: integer
+      description: "aws only: gigabytes one query may scan before it is stopped."
+      minimum: 1
+      maximum: 100000
+      default: 100
+  required: []

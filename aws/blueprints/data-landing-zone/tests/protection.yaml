@@ -1,0 +1,37 @@
+# Every resource and module call: one more grant would not be seen by the tests.
+resources:
+  - module.warehouse_name
+  - module.lock_name
+  - module.policy_name
+  - module.landing
+  - module.curated
+  - module.results
+  - aws_glue_catalog_database.this
+  - aws_athena_workgroup.this
+  - aws_iam_policy.this
+  - aws_iam_role_policy_attachment.ingest
+  - aws_iam_role_policy_attachment.transform
+  - aws_iam_role_policy_attachment.reader
+  - aws_cloudwatch_log_group.lock
+# A new name, which would replace the databases and the buckets, is refused at plan time.
+prevent_destroy: [aws_cloudwatch_log_group.lock, aws_glue_catalog_database.this]
+# A removal destroys the lock first and stops at its protection, so it must depend on all else: then
+# no grant, table or bucket setting is touched.
+depends_on:
+  aws_cloudwatch_log_group.lock:
+    - module.landing
+    - module.curated
+    - module.results
+    - aws_glue_catalog_database.this
+    - aws_athena_workgroup.this
+    - aws_iam_policy.this
+    - aws_iam_role_policy_attachment.ingest
+    - aws_iam_role_policy_attachment.transform
+    - aws_iam_role_policy_attachment.reader
+refusals:
+  - set: {ingest_identities: ["arn:aws:iam::222233334444:role/factory-deploy"]}
+    says: ["ingest_identities", "Refused: arn:aws:iam::222233334444:role/factory-deploy"]
+  - set: {transform_identities: ["arn:aws:iam::222233334444:role/company/admin"]}
+    says: ["transform_identities", "Refused: arn:aws:iam::222233334444:role/company/admin"]
+  - set: {reader_identities: ["arn:aws:iam::111122223333:role/bi"]}
+    says: ["reader_identities", "Refused: arn:aws:iam::111122223333:role/bi"]
