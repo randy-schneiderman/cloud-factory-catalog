@@ -41,6 +41,12 @@ is left.
 - **Labels.** The boundary's tags are labels on what takes labels. Folders, service accounts, grants
   and policies take none, and neither does what an app makes inside a cluster.
 
+## When you upgrade
+
+After a release that changes `boundary`, run it on **every existing boundary**. An older one has its
+state bucket open to the project's viewers until then. Each run must succeed, and a viewer must then be
+unable to read the state. (`boundary`)
+
 ## What a live test must prove
 
 Work from the top: later checks depend on earlier ones. Each line ends with the item it belongs to,
@@ -51,26 +57,31 @@ Use a test organization, a test billing account and invented data. In every item
 that **a second plan shows no change**. APIs, new service accounts and grants take a while to work
 everywhere, so a first apply may fail: it must succeed on a second.
 
-### 1. Before a release, on paper
+### 1. Before the first use, on paper
 
-No cloud resource is needed.
+**Not done.** Google's pages could not be reached while these items were written, and 0.1.0 was released
+with these checks open. Do them before the first use of gcp. No cloud resource is needed.
 
 - [ ] Compare the 21 permission names in `denied`, in
   [`solutions/boundary/roles.tf`](solutions/boundary/roles.tf), with Google's page
   [Permissions supported in deny policies](https://docs.cloud.google.com/iam/docs/deny-permissions-support).
   Every name must be there. *If one is not:* follow
   [the check](solutions/boundary/README.md#before-a-release-check-the-deny-list). (`boundary`)
-- [ ] Look up `roles/container.developer` and `roles/container.defaultNodeServiceAccount`. Neither may
-  change a cluster, the project's access or anything `boundary` denies, or read storage. *If one does:*
-  replace it in `boundary`'s `grantable_roles` and in
+- [ ] Look up the two GKE roles:
+
+  ```sh
+  gcloud iam roles describe roles/container.developer
+  gcloud iam roles describe roles/container.defaultNodeServiceAccount
+  ```
+
+  Neither may change a cluster, the project's access or anything `boundary` denies, or read storage.
+  *If one does:* replace it in `boundary`'s `grantable_roles` and in
   [`kubernetes-service`](solutions/kubernetes-service/README.md). (`boundary`, `kubernetes-service`)
 - [ ] Find `log_min_error_statement` and `log_error_verbosity` in Google's list of Cloud SQL flags for
-  PostgreSQL 17, with the values `panic` and `terse`. *If a value is not allowed:* change the flag in
+  PostgreSQL 17, with the values `panic` and `terse`. Known so far: benchmark guides for Cloud SQL list
+  `PANIC` and `TERSE` among the values; Google's own list was not seen. *If a value is not allowed:* change the flag in
   [`modules/postgres`](modules/postgres/README.md#finding-errors) and what the READMEs and notes say
   about the log. (`postgres`)
-- [ ] After a release that changes `boundary`, run it on **every existing boundary**. An older one has
-  its state bucket open to the project's viewers until then. Each run must succeed, and a viewer must
-  then be unable to read the state. (`boundary`)
 
 ### 2. The deny policy, custom roles, grant condition and state bucket
 

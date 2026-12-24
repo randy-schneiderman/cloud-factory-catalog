@@ -114,7 +114,9 @@ description. The apply fails. Leave them as they are, or make a new account.
 ### Before a release: check the deny list
 
 Google supports only some permissions in deny policies, and this list has not been compared with
-Google's yet. Whoever releases this item does that, each time the list changes:
+Google's yet: Google's pages could not be reached, and 0.1.0 was released with the check open. **Do it
+before the first use of gcp**, together with the other [checks on paper](../../README.md#1-before-the-first-use-on-paper).
+Do it again each time the list changes:
 
 1. Compare each name in `denied`, in `roles.tf`, with Google's page
    [Permissions supported in deny policies](https://docs.cloud.google.com/iam/docs/deny-permissions-support).
@@ -181,7 +183,7 @@ The tests use a simulated provider. Known from documentation, secondary sources 
 - What Google's roles hold. It can change them at any time. By search results and memory,
   `container.defaultNodeServiceAccount` writes logs, metrics and their metadata and reads metrics,
   and `container.developer` works on the objects inside clusters, their secrets included, but can't
-  change a cluster or an access rule of the project. Look both up before a release.
+  change a cluster or an access rule of the project. Look both up before the first use.
 - That `storage.admin` can make HMAC keys for any service account of the project, `factory-deploy`
   included. Where `identity_keys` is `allowed`, such a key would reach the state objects from
   anywhere, without GitHub. Where it is `denied`, Google refuses those keys.
