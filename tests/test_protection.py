@@ -354,7 +354,7 @@ def _listed(tokens: list[str]) -> set[str]:
 
 
 def _entry(name: str) -> str:
-    """An entry of ignore_changes, however it is spaced and quoted."""
+    """An entry of a lifecycle list, however it is spaced and quoted."""
     return "".join(name.split()).replace('"', "")
 
 
@@ -377,6 +377,7 @@ _SCHEMA = {"type": "object", "additionalProperties": False, "minProperties": 1, 
     "create_before_destroy": _WORDS,
     "no_create_before_destroy": _WORDS,
     "ignore_changes": _map_of(_WORDS),
+    "replace_triggered_by": _map_of(_WORDS),
     "depends_on": _map_of(_WORDS),
     "reads_only": _map_of(_map_of(_WORDS)),
     "refusals": _list_of({
@@ -484,6 +485,19 @@ def static_problems(folder: Path, catalog: Path = harness.CATALOG) -> list[str]:
         if extra := sorted(found - wanted):
             problem("ignore_changes", f"{address} ignores changes of {', '.join(extra)}, which is "
                     "not declared here")
+
+    for address, others in rules.get("replace_triggered_by", {}).items():
+        if not known("replace_triggered_by", address):
+            continue
+        found = {_entry(entry) for entry in
+                 _listed(_lifecycle(module.resources[address], "replace_triggered_by"))}
+        wanted = {_entry(name) for name in others}
+        if missing := sorted(wanted - found):
+            problem("replace_triggered_by", f"{address} must be replaced with "
+                    f"{', '.join(missing)}")
+        if extra := sorted(found - wanted):
+            problem("replace_triggered_by", f"{address} is replaced with {', '.join(extra)}, "
+                    "which is not declared here")
 
     blocks = module.blocks()
     for address, targets in rules.get("depends_on", {}).items():
