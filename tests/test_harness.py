@@ -902,6 +902,25 @@ def test_create_before_destroy_must_not_be_set(tmp_path, address):
                 "no_create_before_destroy", address, "terraform_data.kept")
 
 
+@pytest.mark.parametrize("written,wrong", (
+    ("[a_b.d, a_b.e]", None),
+    ("[a_b.d]", "a_b.c must be replaced with a_b.e"),
+    ("[a_b.d, a_b.e, a_b.f]", "a_b.c is replaced with a_b.f, which is not declared here"),
+))
+def test_what_a_resource_is_replaced_with_must_be_as_declared(tmp_path, written, wrong):
+    main_tf = (f'resource "a_b" "c" {{\n  lifecycle {{\n    replace_triggered_by = {written}\n  }}\n}}\n'
+               + "".join(f'resource "a_b" "{name}" {{\n}}\n' for name in "def"))
+    problems = protection_problems(
+        tmp_path, "replace_triggered_by: {a_b.c: [a_b.e, a_b.d]}", main_tf)
+    assert [problem.partition(": replace_triggered_by: ")[2] for problem in problems] == (
+        [wrong] if wrong else [])
+
+
+def test_what_is_replaced_with_another_must_exist(tmp_path):
+    one_problem(tmp_path, "replace_triggered_by: {terraform_data.gone: [terraform_data.kept]}",
+                "replace_triggered_by", "terraform_data.gone")
+
+
 def test_a_declared_ignore_changes_must_be_there(tmp_path):
     one_problem(tmp_path, "ignore_changes: {terraform_data.first: [input]}",
                 "ignore_changes", "terraform_data.first", "input")

@@ -144,6 +144,8 @@ no_create_before_destroy: [google_storage_bucket_iam_member.audit_writer]
 # declared here fails, so leaving the key out says nothing is ignored. `ignore_changes = all` is
 # declared as [all].
 ignore_changes: {azurerm_private_endpoint.unregistered: [private_dns_zone_group]}
+# Exactly what the resource is replaced together with. Terraform's own tests can hardly show it.
+replace_triggered_by: {time_sleep.role_removed: [azurerm_management_lock.factory]}
 # Directly or indirectly, by depends_on or by a reference.
 depends_on: {google_project_service.this: [google_org_policy_policy.guardrail]}
 # The first reads no other attribute of the second, also not through a local.
