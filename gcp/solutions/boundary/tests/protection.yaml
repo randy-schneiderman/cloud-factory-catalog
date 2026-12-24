@@ -39,6 +39,13 @@ no_create_before_destroy:
   - google_storage_bucket_iam_member.state
   - google_storage_bucket_iam_binding.state_no_legacy_readers
 depends_on:
+  # Nothing is made before the API it needs is on.
+  google_service_account.deploy: [google_project_service.this]
+  google_iam_workload_identity_pool.github: [google_project_service.this]
+  google_iam_deny_policy.deploy: [google_project_service.this]
+  google_project_iam_custom_role.model_user: [google_project_service.this]
+  google_project_iam_custom_role.endpoint_user: [google_project_service.this]
+  google_storage_bucket.state: [google_project_service.this]
   # Nobody can act as the deploy identity before its limits are in place.
   google_service_account_iam_member.trust:
     - google_iam_deny_policy.deploy
