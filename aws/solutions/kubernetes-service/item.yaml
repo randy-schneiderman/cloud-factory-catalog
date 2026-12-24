@@ -16,7 +16,7 @@ notes:
   - "AWS upgrades the cluster when its Kubernetes version leaves standard support, about 14 months after release. If you set kubernetes_version, raise it before then, one minor version at a time; otherwise every run fails until you raise it."
   - "An upgrade replaces the nodes and moves pods. Run more than one replica and set a pod disruption budget. Lowering kubernetes_version within 7 days of your own upgrade rolls the cluster back and replaces the nodes again."
   - "Removing the cluster takes the platform team: it has deletion protection. First they delete its load balancers and volume claims from inside; volumes left behind stay and cost money."
-  - "A refused removal has already taken the workload's role, the deployers' access entries and the api_clients rules: pods lose the bucket and runners cannot reach the API. Put the use back and apply."
+  - "A refused removal has already taken the workload's role, the deployers' access entries and the api_clients rules: pods lose the bucket and runners cannot reach the API. Put the item back in the app spec and run the pipeline."
 uses: [aws/object-store@0.1.0, aws/workload-role@0.1.0, aws/names@0.1.0]
 outputs: [cluster_name, cluster_endpoint, workload_identity, backend_storage]
 settings:

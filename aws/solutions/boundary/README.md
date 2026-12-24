@@ -39,7 +39,8 @@ documentation, partly from memory. Try it in a test account first.
   in the account. It has `prevent_destroy`.
 - With `log_destination`, the trail `factory-audit`: every region, global services, log file
   validation.
-- In every region that is on, the settings [below](#settings-in-every-region).
+- In the 17 regions that are on in every account, and in each allowed one, the settings
+  [below](#settings-in-every-region).
 
 ## What the deploy identity can and cannot do
 

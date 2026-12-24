@@ -146,7 +146,8 @@ To remove it on purpose, ask the platform team. The tables are deleted with thei
    spec, a run switches the protection on again.
 
 If a bucket still holds something at step 4, the run fails there, with the grants, databases and
-workgroups already gone and versioning on the buckets switched off. Empty it and run again.
+workgroups already gone. That bucket has lost its versioning, lifecycle rules and HTTPS rule; its
+public access block stays. Empty it and run again.
 
 ## Not proven live
 

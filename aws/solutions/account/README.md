@@ -60,12 +60,12 @@ denies it. `data_reads` and `settings_reads` in `access.tf` are the full lists.
 | Denied | Examples |
 |---|---|
 | Objects | every object and version in every S3 bucket, the state bucket included; Glacier |
-| Databases and queries | DynamoDB items and streams, OpenSearch documents, results of Athena, Redshift Data and Timestream |
+| Databases and queries | DynamoDB items and streams, OpenSearch documents, partitions and column statistics in Glue, results of Athena, Redshift Data and Timestream |
 | Messages and workflows | SQS, Kinesis and Kafka records; what goes in and out of a Step Functions run |
 | Disks and screens | blocks of EBS snapshots, screenshots of instances |
 | Secrets | Secrets Manager, SSM parameter values, output of SSM commands, Windows passwords, API keys |
 | Code and images | Lambda code and layers, ECR layers, CodeCommit files, packages |
-| People and AI services | Cognito users, device positions, transcripts, what agents remember |
+| People and AI services | Cognito users, device positions, transcripts, what agents remember, searches of a knowledge base |
 | Environment and start-up scripts, to a `reader` only | see below |
 
 AWS shows environment variables and user data only with the rest of a resource's settings, so these
