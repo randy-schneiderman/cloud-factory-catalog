@@ -1,0 +1,39 @@
+# One more grant would let someone else in.
+resources: [google_project_service.this, google_cloud_run_v2_service.this, google_cloud_run_v2_service_iam_member.caller, module.service_name]
+# A grant made again is the same grant.
+no_create_before_destroy: [google_cloud_run_v2_service_iam_member.caller]
+depends_on:
+  google_cloud_run_v2_service.this: [google_project_service.this]
+refusals:
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}
+      name: api
+      image: registry.example.com/orders:1
+      port: 8080
+      health_path: /health
+      size: small
+      service_account: app@acme-orders-dev.iam.gserviceaccount.com
+      subnet_id: projects/acme-network/regions/us-east1/subnetworks/apps
+      variables: {PORT: "1"}
+    says: ["Cloud Run sets PORT", "from the setting port"]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}
+      name: api
+      image: registry.example.com/orders:1
+      port: 8080
+      health_path: /health
+      size: small
+      service_account: app@acme-orders-dev.iam.gserviceaccount.com
+      subnet_id: projects/acme-network/regions/us-east1/subnetworks/apps
+      callers: ["group:orders@acme.example", allUsers, "domain:acme.example"]
+    says: ["never allowed", "Refused: allUsers, domain:acme.example."]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-east1/subnetworks/apps]}}
+      name: api
+      image: registry.example.com/orders:1
+      port: 8080
+      health_path: /health
+      size: small
+      service_account: 123456789012-compute@developer.gserviceaccount.com
+      subnet_id: projects/acme-network/regions/us-east1/subnetworks/apps
+    says: ["default accounts are refused"]

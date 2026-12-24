@@ -1,0 +1,17 @@
+schema: catalog-item/v1
+item: gcp/names
+tier: module
+version: 0.1.0
+fits: Resource names from the company's pattern, cut and hashed when too long
+needs_network: false
+uses: []
+outputs: [value]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    pattern: {type: string, pattern: "[{]resource[}]", description: "gcp only: the naming pattern, holding {resource}"}
+    name: {type: string, description: "gcp only: what replaces {resource}"}
+    max_length: {type: integer, minimum: 8, description: "gcp only: the longest value allowed"}
+    compact: {type: boolean, default: false, description: "gcp only: keep letters and digits only"}
+  required: [pattern, name, max_length]

@@ -1,0 +1,9 @@
+# The VM's account is named after the use, and the module gives it no role: the item's two roles are
+# granted here, where the tests see them.
+- run: defaults
+  expect:
+    module.identity.google_service_account.this: {account_id: acme-orders-dev-vm, project: acme-orders-dev}
+  absent: [module.identity.google_project_iam_member.this]
+- run: settings_arrive
+  expect:
+    module.identity.google_service_account.this: {account_id: acme-orders-dev-one, project: acme-orders-dev}

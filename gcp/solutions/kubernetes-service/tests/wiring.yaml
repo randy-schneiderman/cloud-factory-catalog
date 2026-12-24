@@ -1,0 +1,23 @@
+- run: wiring
+  expect:
+    module.nodes.google_service_account.this:
+      account_id: acme-orders-dev-billing-nodes
+      project: acme-orders-dev-7f3a
+    module.backend.google_storage_bucket.this:
+      name: acme-orders-dev-billing-418263
+      location: us-east1
+      # The two rules every bucket has: none that deletes or archives what is current.
+      lifecycle_rule:
+        - action: [{type: AbortIncompleteMultipartUpload}]
+        - action: [{type: Delete}]
+          condition: [{with_state: ARCHIVED, days_since_noncurrent_time: 30}]
+    google_container_cluster.this:
+      name: acme-orders-dev-billing
+      cluster_autoscaling:
+        - auto_provisioning_defaults:
+            - service_account: workload@acme-orders-dev.iam.gserviceaccount.com
+    google_storage_bucket_iam_member.workload:
+      bucket: acme-orders-dev-billing-418263
+      member: principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-orders-dev-7f3a.svc.id.goog/subject/ns/shop/sa/web
+  # The nodes' one role is google_project_iam_member.nodes: the module gives them none.
+  absent: [module.nodes.google_project_iam_member.this]

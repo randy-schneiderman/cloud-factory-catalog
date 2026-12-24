@@ -1,0 +1,41 @@
+# Every resource and module call: one more grant would not be seen by the tests.
+resources:
+  - google_project_service.models
+  - google_project_iam_member.models
+  - google_storage_bucket_iam_member.app
+  - google_storage_bucket_iam_member.ingest
+  - module.identity
+  - module.documents
+  - module.postgres
+  - module.service
+# A grant made again is the same grant.
+no_create_before_destroy:
+  - google_project_iam_member.models
+  - google_storage_bucket_iam_member.app
+  - google_storage_bucket_iam_member.ingest
+# The app starts only once it may use what it is told about.
+depends_on:
+  module.service:
+    - google_project_service.models
+    - google_project_iam_member.models
+    - google_storage_bucket_iam_member.app
+refusals:
+  - set: {subnet: elsewhere}
+    says: ["in the boundary's region: apps, data."]
+  - set: {callers: [allUsers]}
+    says: ["never allowed", "Refused: allUsers."]
+  - set: {ingest_identities: ["user:kim@acme.example"]}
+    says: ["People and groups get no write access", "Refused: user:kim@acme.example."]
+  - set: {variables: {DATABASE_HOST: x}}
+    says: ["variables may not hold DATABASE_HOST", "the factory's items set these"]
+  - set: {variables: {GOOGLE_CLOUD_LOCATION: global}}
+    says: ["GOOGLE_CLOUD_LOCATION", "the location to the boundary's region"]
+  - set: {variables: {EMBEDDING_MODEL: x}}
+    says: ["may not hold EMBEDDING_MODEL"]
+  - set: {variables: {GOOGLE_CLOUD_PROJECT: x}}
+    says: ["GOOGLE_CLOUD_PROJECT: this item sets these"]
+  - set: {model: publishers/google/models/example}
+    says: ["model must be a model ID alone"]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-west1/subnetworks/apps]}}
+    says: ["must have a subnet in the boundary's region"]

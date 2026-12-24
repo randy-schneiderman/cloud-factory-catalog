@@ -1,0 +1,92 @@
+schema: catalog-item/v1
+item: gcp/private-ai-docs
+tier: blueprint
+version: 0.1.0
+fits: The parts for an app of yours that answers questions about your own documents with Vertex AI models, on the company network. You bring the app as an image; it gets a private bucket, a Postgres database for the search index and the right to call models
+needs_network: true
+notes:
+  - "You bring the app: it searches the documents and asks the model. It gets DATABASE_HOST, _NAME, _USER, _AUTH, SEARCH_ENDPOINT (= DATABASE_HOST), DOCUMENTS_STORAGE, MODEL, EMBEDDING_MODEL, GOOGLE_CLOUD_PROJECT and _LOCATION. Never set these, nor PORT and the K_ names, which Cloud Run sets."
+  - "Take the model names from MODEL and EMBEDDING_MODEL. The app cannot list models: try a small call when it starts. 404 means that this region does not serve the model or it is retired, so set another. A new EMBEDDING_MODEL means embedding every document again."
+  - "Make the Vertex AI client with GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION, the boundary's region. Never use the global endpoint, nor us or eu: prompts would leave the region. Only your code prevents that, no guardrail does. Nor use grounding with Google Search, which sends queries out."
+  - "The app may only call models: generate, stream and embed. Tuning, batch jobs, context caches, uploaded files and RAG Engine are refused. Never pass a gs:// path to a model, least of all one from a user: Google may read it with rights the app lacks. Read the file yourself and send its content."
+  - "The bucket DOCUMENTS_STORAGE starts empty and the app only reads it. A team loads it only through services in ingest_identities, which read, add, replace and delete documents. Write serviceAccount: before a service_identity. The account must exist first: make it in an earlier run. No people."
+  - "The app runs CREATE EXTENSION IF NOT EXISTS vector and makes its tables. An index takes at most 2000 dimensions; gemini-embedding-001 gives 3072, so ask for 1536, and takes one text per request. The CPU works only during a request, of up to 5 minutes, so index within one."
+  - "There is no database password. For every new connection use a fresh access token of the app's service account, from Google's client library, as the password. Port 5432, TLS with sslmode=verify-ca and the CA certificate from the platform team, no Cloud SQL connector. Retry if refused at first."
+  - "Nobody but the deploy identity can call the app until callers names them. A caller must be on the company network and send a Google ID token, made for the output url, as Authorization: Bearer. Callers reach every document unless the app checks who asks. So does whoever controls the app's pipeline."
+  - "Never write prompts, answers or document text to the logs, nor put questions in a URL: everyone who may read the project reads its logs, which are kept outside the region by default. Send SQL values as bound parameters: the database's log can quote a bad value or a piece of a bad statement."
+  - "Before the first run, the network team turns on Private Google Access on the subnet and makes run.app, storage.googleapis.com and <region>-aiplatform.googleapis.com resolve to a private way to Google's APIs. The image is for linux/amd64, in Artifact Registry, with a new tag for each release."
+  - "Models are billed by the token and nothing here caps the cost: ask the platform team for a budget alert, and limit the length of answers. Capacity is shared, so on error 429 wait longer each time and retry. health_path must not call a model or the database: three failures restart the app."
+  - "Never change name: the run deletes the app and then fails at the old database. Changing size restarts the database. Removal needs the platform team, so ask first: the run deletes the app, then fails at the protected database and at a bucket that holds documents, with the data safe."
+uses: [gcp/container-service@0.1.0, gcp/object-store@0.1.0, gcp/postgres@0.1.0, gcp/workload-identity@0.1.0]
+outputs: [url, documents_storage, service_identity]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "docs"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    model:
+      type: string
+      description: "gcp only: ID of the Vertex AI model that answers, as the app gets it in MODEL. The boundary's region itself must serve it: one offered only on the global, us or eu endpoint does not work. Models are retired, so expect to change it."
+      pattern: "^[a-z0-9.@-]{1,128}$"
+    embedding_model:
+      type: string
+      description: "gcp only: ID of the Vertex AI model that makes the search index, as the app gets it in EMBEDDING_MODEL. The boundary's region must serve it. After a change, embed every document again."
+      pattern: "^[a-z0-9.@-]{1,128}$"
+      default: "gemini-embedding-001"
+    ingest_identities:
+      type: array
+      items: {type: string, pattern: "^serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com$"}
+      default: []
+      description: "gcp only: which services may read, add, replace and delete documents, as serviceAccount: and an email in lower case. Each must exist already. By default nobody but the deploy identity."
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+    callers:
+      type: array
+      items: {type: string, pattern: "^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$"}
+      default: []
+      description: "gcp only: who may call the app, as serviceAccount:, group: or user: and an email in lower case. By default nobody but the deploy identity."
+  required: [image, model]

@@ -1,0 +1,23 @@
+# Run `wired` sets name to sales and archive_after_days to 200.
+- run: wired
+  expect:
+    module.landing.google_storage_bucket.this:
+      name: acme-orders-dev-sales-landing-6c353f
+      project: acme-orders-dev
+      location: us-east1
+      # Unfinished uploads, old versions and the move to ARCHIVE. Nothing expires.
+      lifecycle_rule:
+        - action: [{type: AbortIncompleteMultipartUpload}]
+        - action: [{type: Delete}]
+          condition: [{days_since_noncurrent_time: 30}]
+        - action: [{type: SetStorageClass, storage_class: ARCHIVE}]
+          condition: [{age: 200, with_state: LIVE}]
+    module.curated.google_storage_bucket.this:
+      name: acme-orders-dev-sales-curated-6c353f
+      project: acme-orders-dev
+      location: us-east1
+      # Neither archived nor expired.
+      lifecycle_rule:
+        - action: [{type: AbortIncompleteMultipartUpload}]
+        - action: [{type: Delete}]
+          condition: [{days_since_noncurrent_time: 30}]

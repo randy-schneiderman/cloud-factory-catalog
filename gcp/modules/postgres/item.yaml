@@ -1,0 +1,30 @@
+schema: catalog-item/v1
+item: gcp/postgres
+tier: module
+version: 0.1.0
+fits: A PostgreSQL database with no public address, which one service account signs in to without a password
+needs_network: true
+uses: []
+outputs: [host, database, user]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name: {type: string, description: "gcp only: the resource part of the names"}
+    size: {type: string, enum: [small, medium, large], description: "gcp only: 1 vCPU and 3.75 GB, 2 and 7.5, or 4 and 15"}
+    backup_days: {type: integer, minimum: 7, maximum: 35, description: "gcp only: how many days backups are kept"}
+    high_availability: {type: boolean, description: "gcp only: whether a standby in another zone takes over"}
+    client:
+      type: object
+      description: "gcp only: the service account that signs in to the database"
+      additionalProperties: false
+      properties:
+        email: {type: string, pattern: "@.+[.]iam[.]gserviceaccount[.]com$"}
+      required: [email]
+    subnet_id: {type: string, pattern: "^projects/[^/]+/regions/[^/]+/subnetworks/[^/]+$", description: "gcp only: subnet that holds the database's address"}
+    extensions:
+      type: array
+      items: {type: string, enum: [pg_trgm, vector]}
+      default: []
+      description: "gcp only: extensions the app will create"
+  required: [name, size, backup_days, high_availability, client, subnet_id]

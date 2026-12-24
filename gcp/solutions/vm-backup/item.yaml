@@ -1,0 +1,59 @@
+schema: catalog-item/v1
+item: gcp/vm-backup
+tier: solution
+version: 0.1.0
+fits: A private Linux virtual machine on the company network, with disk snapshots and daily backups in a backup vault. Restoring a backup needs two grants by hand after the first apply
+needs_network: true
+uses: [gcp/workload-identity@0.1.0]
+outputs: [instance_id, private_ip, instance_identity]
+notes:
+  - "Right after the first apply, once per use: restoring needs two grants to the backup vault's service agent. `gcloud backup-dr backup-vaults describe` shows its address as serviceAccount. The vault has the VM's name."
+  - "Ask the platform team to grant that agent roles/backupdr.computeEngineOperator on the project, and the network team roles/compute.networkUser on the VM's subnet in the host project. After the first backup, try one restore."
+  - "Restores are done by the platform team: from a disk snapshot or a vault backup, into a new disk or VM beside this one, then copy the data back. Do not swap this VM's disk."
+  - "The system is Ubuntu 24.04 LTS. cloud_init runs once per VM, and may run again on a VM restored from a backup: make it safe on a disk that already holds data. Changing or adding it later does nothing; a new script needs a new use. No secrets: the team's readers can see it."
+  - "The VM has no external address. It downloads packages only if the company's network has a way out, such as Cloud NAT or a mirror. No firewall rule is made here."
+  - "Nobody in the team can sign in. The platform team grants OS Login on this VM, iam.serviceAccountUser on its service account and, for IAP, iap.tunnelResourceAccessor. The network team must allow SSH."
+  - "Never change name. disk_gb can grow, never shrink. A change of size or subnet stops and starts the VM."
+  - "Removal needs the platform team. A run with the item taken out is refused and changes nothing until they delete the backup plan association and turn off the VM's deletion protection."
+  - "After that run, every run of this app fails at the vault until its backups are gone (up to backup_days) and the platform team deletes it with --ignore-inactive-datasources."
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "vm"
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    disk_gb:
+      type: integer
+      description: "Size of the VM's disk in gigabytes."
+      minimum: 20
+      maximum: 1024
+      default: 50
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 365
+      default: 30
+    snapshot_days:
+      type: integer
+      description: "How many days disk snapshots are kept for a quick restore."
+      minimum: 1
+      maximum: 5
+      default: 2
+    cloud_init:
+      type: string
+      description: "Script (#!) or cloud-config (#cloud-config) that sets the machine up, once, when it is first made. Later changes do nothing. Never put a secret in it: whoever can see the machine can read it."
+      pattern: "^(#!|#cloud-config\\n)"
+      maxLength: 12000
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+  required: []

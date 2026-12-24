@@ -1,0 +1,11 @@
+resources: [module.identity, module.postgres, module.service]
+refusals:
+  - set: {subnet: elsewhere}
+    says: ["in the boundary's region: apps, data."]
+  - set: {callers: [allUsers]}
+    says: ["never allowed", "Refused: allUsers."]
+  - set: {variables: {DATABASE_HOST: x}}
+    says: ["variables may not hold DATABASE_HOST", "the factory's items set these"]
+  - set:
+      context: {boundary: {cloud: gcp, id: acme-orders-dev, cloud_id: acme-orders-dev, app: orders, env: dev, region: us-east1}, naming: {pattern: "{resource}"}, tags: {}, network: {id: projects/acme-network/global/networks/shared-dev, subnets: [projects/acme-network/regions/us-west1/subnetworks/apps]}}
+    says: ["must have a subnet in the boundary's region"]

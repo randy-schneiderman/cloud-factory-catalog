@@ -1,0 +1,88 @@
+schema: catalog-item/v1
+item: gcp/api-postgres
+tier: solution
+version: 0.1.0
+fits: A container API with a managed Postgres database, on the company network. Callers sign in with Google identities, and until callers names them only the deploy identity gets in
+needs_network: true
+notes:
+  - "The app gets DATABASE_HOST (the port is 5432), DATABASE_NAME, DATABASE_USER and DATABASE_AUTH=iam. Do not set these in variables, nor PORT and the K_ names, which Cloud Run sets."
+  - "There is no database password. With Google's client library, get an access token for the app's own service account and use it as the password for DATABASE_USER. Get a fresh one for every new connection: it lasts about an hour."
+  - "Connect to DATABASE_HOST over TLS, not through a Cloud SQL connector or the Auth Proxy. Use sslmode=verify-ca with the instance's CA certificate, which the platform team can look up and which is no secret. sslmode=require encrypts but does not check who answers."
+  - "The first sign-in can be refused for minutes: retry. Only the app can sign in, so it makes its own tables. The database's log leaves out failed statements and details: read errors in the app. A message can quote a bad value or bit of SQL: bind values as parameters."
+  - "Nobody but the deploy identity can call the API until callers names them. allUsers, allAuthenticatedUsers and whole domains are refused."
+  - "A caller must be on the company network and send a Google ID token, made for the output url as its audience, in the header Authorization: Bearer. The network team must make the run.app name resolve to a private way to Google's APIs."
+  - "health_path must answer without a sign-in inside the app, within four minutes of starting. Do not let it fail when the database is away: three failures in a row restart the app."
+  - "The image must be built for linux/amd64 and be in Artifact Registry, or public on Docker Hub. For a repository in another project, its owner grants Cloud Run's service agent roles/artifactregistry.reader there."
+  - "Give every release its own image tag or digest. Pushing a new image to the same tag deploys nothing."
+  - "With no requests no instance runs, so the first request waits for a start, and the CPU works only during a request: do no work in the background. All outgoing traffic goes through the company network, which decides what the app can reach."
+  - "Never change name: the run deletes the app and then fails at the old database, and the app is down until the old name is back. A change of size restarts the database, and a change of subnet gives it another address: pick a quiet time."
+  - "Removal needs the platform team, so ask them first. Taking the item out deletes the app, then the run fails at the protected database, with its data safe. They back it up and delete it by hand, in the order of the gcp/postgres README."
+uses: [gcp/container-service@0.1.0, gcp/postgres@0.1.0, gcp/workload-identity@0.1.0]
+outputs: [url, database_host, database_name, service_identity]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "api"
+    image:
+      type: string
+      description: "Container image of your app, with its registry and tag or digest."
+      minLength: 1
+      maxLength: 512
+    port:
+      type: integer
+      description: "Port your app listens on."
+      minimum: 1
+      maximum: 65535
+      default: 8080
+    health_path:
+      type: string
+      description: "Path that answers when your app is healthy."
+      pattern: "^/[A-Za-z0-9/_.-]*$"
+      default: "/health"
+    variables:
+      type: object
+      description: "Environment variables your app receives; never put a secret here."
+      additionalProperties: {type: string}
+      propertyNames:
+        type: string
+        pattern: "^[A-Z][A-Z0-9_]*$"
+        not:
+          enum:
+            - DATABASE_HOST
+            - DATABASE_NAME
+            - DATABASE_USER
+            - DATABASE_AUTH
+            - DATABASE_SECRET
+            - DOCUMENTS_STORAGE
+            - MODEL
+            - SEARCH_ENDPOINT
+      default: {}
+    size:
+      type: string
+      description: "How big to make what this item runs."
+      enum: [small, medium, large]
+      default: "small"
+    backup_days:
+      type: integer
+      description: "How many days backups are kept."
+      minimum: 7
+      maximum: 35
+      default: 7
+    high_availability:
+      type: boolean
+      description: "Whether the database has a standby that takes over if it fails."
+      default: false
+    subnet:
+      type: string
+      description: "gcp only: name of the subnet to use; by default the network's first one in this region."
+    callers:
+      type: array
+      items: {type: string, pattern: "^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$"}
+      default: []
+      description: "gcp only: who may call the API, as serviceAccount:, group: or user: and an email in lower case. By default nobody but the deploy identity."
+  required: [image]

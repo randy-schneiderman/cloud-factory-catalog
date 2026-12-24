@@ -1,0 +1,51 @@
+schema: catalog-item/v1
+item: gcp/data-landing-zone
+tier: blueprint
+version: 0.1.0
+fits: Storage and a warehouse for incoming data, with a landing bucket, a curated bucket and a BigQuery dataset for the identities you name
+needs_network: false
+notes:
+  - "Nobody can load or query until named: ingest_identities add files to landing; transform_identities read landing, write curated files and tables and run jobs; reader_identities read curated files and tables and run jobs."
+  - "Name a service account as serviceAccount:<email>. Another item's service_identity output is a bare e-mail: write it out with serviceAccount: before it. It must exist before it is named. Only reader_identities also takes group: and user:."
+  - "Files go to the buckets landing_storage and curated_storage, tables to the dataset in warehouse (projects/<project>/datasets/<dataset>; in SQL, <project>.<dataset>). Run BigQuery jobs in the boundary's region."
+  - "Whoever only ingests cannot replace or delete a file in landing: give every file a new name."
+  - "Files in landing move to ARCHIVE after archive_after_days. Reading them then costs more, and Google charges for 365 days even if a file is deleted sooner."
+  - "This item sets the dataset's list of who has access: an entry added to it by hand, an authorized view included, is removed by the next run."
+  - "People with the factory's read access see that the buckets and tables exist, but cannot read files or rows. Name them in reader_identities to let them."
+  - "Read tables with query jobs. The BigQuery Storage Read API needs a role that is not granted, so turn it off in tools that use it."
+  - "Two uses that name the same identity share its right to run jobs: after removing it from one of them, or taking one out, run the pipeline once more. Until then it cannot run queries for the other."
+  - "Never change name: a new one means new, empty resources, and the plan is refused."
+  - "Removal needs the platform team, so ask them first. A run with the item taken out fails at the dataset and removes nothing of it until they delete the dataset and empty the buckets."
+uses: [gcp/names@0.1.0, gcp/object-store@0.1.0]
+outputs: [landing_storage, curated_storage, warehouse]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      description: "Name of this use, which keeps its resources apart from those of another use. Never change it later: a new name means new, empty resources."
+      pattern: "^[a-z][a-z0-9-]{0,18}[a-z0-9]$"
+      default: "data"
+    archive_after_days:
+      type: integer
+      description: "Days after which files in landing storage move to an archive class."
+      minimum: 30
+      maximum: 3650
+      default: 90
+    ingest_identities:
+      type: array
+      items: {type: string, pattern: "^serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com$"}
+      default: []
+      description: "gcp only: service accounts that add files to landing, as serviceAccount: and an email in lower case."
+    transform_identities:
+      type: array
+      items: {type: string, pattern: "^serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com$"}
+      default: []
+      description: "gcp only: service accounts that read landing, write curated files and tables and run jobs, as serviceAccount: and an email in lower case."
+    reader_identities:
+      type: array
+      items: {type: string, pattern: "^(serviceAccount:[a-z0-9-]+@[a-z0-9.-]+[.]gserviceaccount[.]com|(user|group):[a-z0-9._+'-]+@[a-z0-9-]+([.][a-z0-9-]+)+)$"}
+      default: []
+      description: "gcp only: who reads curated files and tables and runs jobs, as serviceAccount:, group: or user: and an email in lower case."
+  required: []
