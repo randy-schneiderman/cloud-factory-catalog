@@ -186,7 +186,7 @@ resource "aws_eks_cluster" "this" {
   ]
 }
 
-# The first and only access: the pipeline's role administers the cluster.
+# The pipeline's role administers the cluster.
 resource "aws_eks_access_entry" "deploy" {
   cluster_name  = aws_eks_cluster.this.name
   principal_arn = local.deploy_role
@@ -202,6 +202,38 @@ resource "aws_eks_access_policy_association" "deploy" {
   }
 
   depends_on = [aws_eks_access_entry.deploy]
+}
+
+# Who may deploy. Edit is the smallest of AWS's policies that lets a role deploy, and it counts in the
+# workload's namespace only. EKS does not let it change who has access there, as Admin would.
+#
+# count, not for_each: the ARN of a role made in the same run, such as a VM's, is not known in the plan.
+resource "aws_eks_access_entry" "deployer" {
+  count = length(var.deployers)
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = var.deployers[count.index]
+  type          = "STANDARD"
+
+  lifecycle {
+    precondition {
+      condition     = startswith(var.deployers[count.index], "arn:aws:iam::${local.account_id}:role/")
+      error_message = "${var.deployers[count.index]} is not in this account, ${local.account_id}. Name a role of this account in deployers."
+    }
+  }
+}
+
+resource "aws_eks_access_policy_association" "deployer" {
+  count = length(var.deployers)
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = aws_eks_access_entry.deployer[count.index].principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+
+  access_scope {
+    type       = "namespace"
+    namespaces = [var.namespace]
+  }
 }
 
 # Pods under this one service account, in this one namespace, get the role. Neither has to exist yet.

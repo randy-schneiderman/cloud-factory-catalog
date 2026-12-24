@@ -11,6 +11,8 @@ resources:
   - aws_eks_cluster.this
   - aws_eks_access_entry.deploy
   - aws_eks_access_policy_association.deploy
+  - aws_eks_access_entry.deployer
+  - aws_eks_access_policy_association.deployer
   - aws_eks_pod_identity_association.workload
 # A change that would replace the cluster is refused at plan time.
 prevent_destroy: [aws_eks_cluster.this]
@@ -19,6 +21,8 @@ no_create_before_destroy:
   - aws_eks_cluster.this
   - aws_eks_access_entry.deploy
   - aws_eks_access_policy_association.deploy
+  - aws_eks_access_entry.deployer
+  - aws_eks_access_policy_association.deployer
   - aws_eks_pod_identity_association.workload
 depends_on:
   # The roles have their rights before the cluster starts, and keep them until it is gone: with them
@@ -30,6 +34,7 @@ depends_on:
     - aws_cloudwatch_log_group.this
     - data.aws_subnet.this
   aws_eks_access_policy_association.deploy: [aws_eks_access_entry.deploy]
+  aws_eks_access_policy_association.deployer: [aws_eks_access_entry.deployer]
 refusals:
   - set: {context: {boundary: {cloud: aws, id: acme-orders-dev, cloud_id: "222233334444", app: orders, env: dev, region: us-east-1}, naming: {pattern: "acme-orders-dev-{resource}"}, tags: {}, network: {id: vpc-0a1b2c3d4e5f60718, subnets: [subnet-0a1b2c3d4e5f60718]}, guardrails: {}}}
     says: ["cluster cluster needs subnets in two zones", "the network has them in 1", "Ask the network team"]
@@ -37,3 +42,13 @@ refusals:
     says: ["api_clients", "Refused: 0.0.0.0/0."]
   - set: {kubernetes_version: "1.36.2"}
     says: ["such as 1.36", "no patch version"]
+  - set: {deployers: ["arn:aws:iam::111122223333:role/acme-orders-dev-vm"]}
+    says: ["arn:aws:iam::111122223333:role/acme-orders-dev-vm", "not in this account, 222233334444"]
+  - set: {deployers: ["arn:aws:iam::222233334444:role/factory-deploy"]}
+    says: ["must not name the factory's roles"]
+  - set: {deployers: ["arn:aws:iam::222233334444:role/company/audit"]}
+    says: ["must not name", "/company/"]
+  - set: {deployers: ["arn:aws:iam::222233334444:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_admin_0a1b2c3d4e5f6071"]}
+    says: ["people sign in with"]
+  - set: {deployers: ["arn:aws:iam::222233334444:role/acme-*"]}
+    says: ["must be the ARN of an IAM role", "no wildcard"]

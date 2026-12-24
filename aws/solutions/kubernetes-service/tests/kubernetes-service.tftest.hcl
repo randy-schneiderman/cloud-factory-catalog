@@ -190,7 +190,12 @@ run "access" {
       && aws_eks_access_policy_association.deploy.policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
       && aws_eks_access_policy_association.deploy.access_scope[0].type == "cluster"
     )
-    error_message = "the deploy role, and it alone, administers the cluster"
+    error_message = "the deploy role administers the cluster"
+  }
+
+  assert {
+    condition     = length(aws_eks_access_entry.deployer) == 0 && length(aws_eks_access_policy_association.deployer) == 0
+    error_message = "nobody else has access until deployers names a role"
   }
 }
 
@@ -229,6 +234,7 @@ run "wiring" {
     service_account    = "web"
     kubernetes_version = "1.36"
     api_clients        = ["10.8.0.0/24", "192.168.7.9/16"]
+    deployers          = ["arn:aws:iam::222233334444:role/acme-orders-dev-vm", "arn:aws:iam::222233334444:role/runners/build"]
   }
 
   override_resource {
@@ -269,6 +275,68 @@ run "wiring" {
     )
     error_message = "the ranges in api_clients, and no others, reach the API, on port 443 alone"
   }
+}
+
+# Edit, in the workload's namespace alone, on the cluster itself.
+run "deployers" {
+  command = plan
+
+  variables {
+    namespace = "shop"
+    deployers = ["arn:aws:iam::222233334444:role/acme-orders-dev-vm", "arn:aws:iam::222233334444:role/runners/build"]
+  }
+
+  assert {
+    condition = (
+      tolist([for entry in aws_eks_access_entry.deployer : entry.principal_arn]) == var.deployers
+      && tolist([for policy in aws_eks_access_policy_association.deployer : policy.principal_arn]) == var.deployers
+    )
+    error_message = "every role in deployers, and no other, gets access"
+  }
+
+  assert {
+    condition = alltrue([for policy in aws_eks_access_policy_association.deployer :
+      policy.policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+      && policy.access_scope[0].type == "namespace"
+      && policy.access_scope[0].namespaces == toset(["shop"])
+    ])
+    error_message = "a deployer edits what is in the workload's namespace, and nothing else"
+  }
+
+  assert {
+    condition     = alltrue([for entry in aws_eks_access_entry.deployer : entry.type == "STANDARD"])
+    error_message = "a deployer is no node, and is in no group"
+  }
+}
+
+run "deployer_of_another_account" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::111122223333:role/acme-orders-dev-vm"]
+  }
+
+  expect_failures = [aws_eks_access_entry.deployer]
+}
+
+run "deployer_is_the_factory" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/FactoryAdmin"]
+  }
+
+  expect_failures = [var.deployers]
+}
+
+run "deployer_is_a_person" {
+  command = plan
+
+  variables {
+    deployers = ["arn:aws:iam::222233334444:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_admin_0a1b2c3d4e5f6071"]
+  }
+
+  expect_failures = [var.deployers]
 }
 
 run "one_subnet" {

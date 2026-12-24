@@ -61,3 +61,25 @@ variable "api_clients" {
     error_message = "Each of api_clients must be an IPv4 range inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10, such as 10.20.0.0/16. Refused: ${join(", ", [for cidr in var.api_clients : coalesce(cidr, "null") if !can(regex("^(10[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/([89]|[12][0-9]|3[0-2])|172[.](1[6-9]|2[0-9]|3[01])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[2-9]|2[0-9]|3[0-2])|192[.]168[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[6-9]|2[0-9]|3[0-2])|100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(1[0-9]|2[0-9]|3[0-2]))$", cidr))])}."
   }
 }
+
+variable "deployers" {
+  description = "ARNs of the IAM roles, in this account, that may deploy into the workload's namespace, such as a runner's. Never people. A deployer can run pods as the workload. Without any, nobody can deploy."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for arn in var.deployers : can(regex("^arn:aws:iam::[0-9]{12}:role/([A-Za-z0-9_+=,.@-]+/)*[A-Za-z0-9_+=,.@-]{1,64}$", arn))])
+    error_message = "Each of deployers must be the ARN of an IAM role, such as arn:aws:iam::111122223333:role/acme-orders-dev-runner: no user, no session and no wildcard."
+  }
+
+  validation {
+    condition     = !anytrue([for arn in var.deployers : can(regex("^[^/]*/([Ff][Aa][Cc][Tt][Oo][Rr][Yy]|company/|aws-reserved/|aws-service-role/|.*AWSReservedSSO_)", arn))])
+    error_message = "deployers must not name the factory's roles, the company's under /company/, AWS's own, or those that people sign in with through Identity Center (AWSReservedSSO_...)."
+  }
+
+  validation {
+    condition     = length(distinct(var.deployers)) == length(var.deployers)
+    error_message = "deployers must not name a role twice."
+  }
+}

@@ -4,8 +4,8 @@ A private Kubernetes cluster on EKS Auto Mode, in the company's network, with a 
 bucket for one workload. AWS runs the nodes, volumes and load balancers. This item stops at the cloud
 side: what runs in the cluster is your app's job.
 
-**Nothing outside the cluster can reach its API until you set `api_clients`**, and GitHub's own runners
-never can. See [Deploying into it](#deploying-into-it).
+**Nobody can deploy into it until you set `deployers` and `api_clients`**, and GitHub's own runners never
+can. See [Deploying into it](#deploying-into-it).
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -13,6 +13,7 @@ never can. See [Deploying into it](#deploying-into-it).
 | `namespace`, `service_account` | the workload that gets the cloud identity. Neither has to exist yet | `default`, `app` |
 | `kubernetes_version` | aws only: such as `1.36`. See [Kubernetes versions](#kubernetes-versions) | none: AWS's default |
 | `api_clients` | aws only: private IPv4 ranges that may reach the cluster's API | `[]` |
+| `deployers` | aws only: ARNs of the roles, in this account, that may deploy into `namespace` | `[]`: nobody |
 
 | Output | Meaning |
 |---|---|
@@ -47,25 +48,28 @@ You need both a way in and access.
 **The way in.** Run `kubectl` or Helm on a runner inside the company's network, and put its range in
 `api_clients`. That opens port 443 of the cluster's API to the range, and nothing else.
 
-**Access.** At first only the role `factory-deploy` has any, as administrator of the cluster, through an
-access entry. EKS can also make whoever creates the cluster its administrator. That is off: no
-resource would show it, and it cannot be changed later.
+**Access.** Name the runner's role in `deployers`. Until then nobody can deploy.
 
-- `factory-deploy` trusts only the factory's own deploy workflow. A workflow of your own cannot sign in as
-  it, and the factory's workflow does not deploy into clusters yet.
-- So for now the platform team gives your runner's role access, as `FactoryAdmin`. The role may be in
-  another account:
+- A deployer gets AWS's access policy `AmazonEKSEditPolicy`, in `namespace` alone: enough to deploy, and the
+  smallest AWS has for it. The next one up, Admin, could also hand out rights in the namespace.
+- **A deployer can run pods as the workload**, and so use its bucket, and can read the namespace's secrets.
+- `deployers` takes roles of this account only. The factory's roles, the company's under `/company/` and those
+  that people sign in with are refused. People's read-only access to the account gives none in the cluster.
+- A deployer cannot make namespaces, storage classes or ingress classes. The platform team makes those, once:
+  as `FactoryAdmin` it gives a role of its own an access entry with `AmazonEKSClusterAdminPolicy`, and uses it
+  from inside the network. `default` is there from the start, so with it you can deploy at once.
+- `factory-deploy` administers the cluster, through an access entry. Only the factory's own workflow can sign
+  in as it, and that does not deploy into clusters. EKS could also make whoever creates the cluster its
+  administrator. That is off: no resource would show it, and it cannot be changed later.
+- Terraform leaves access entries that others add alone. They go with the cluster.
 
-  ```sh
-  aws eks create-access-entry --region <region> --cluster-name <cluster> --principal-arn <role>
-  aws eks associate-access-policy --region <region> --cluster-name <cluster> --principal-arn <role> \
-    --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy \
-    --access-scope type=namespace,namespaces=<namespace>
-  ```
+**A runner on `vm-backup`** needs, beside its `instance_identity` in `deployers`:
 
-  Terraform leaves such entries alone. They go with the cluster. That policy does not let the role make
-  namespaces or storage classes.
-- People have read-only access to the account, which gives none inside the cluster.
+- the range of its subnet in `api_clients`: the VM's own rules let it out, but the cluster's must let it in
+- a way to GitHub, which the network must give, plus `kubectl`, the AWS CLI and the runner software
+- a kubeconfig written by hand. `aws eks update-kubeconfig` needs `eks:DescribeCluster`, which the VM's role
+  does not have. Someone who may read the account runs `aws eks describe-cluster` and copies the address and the
+  certificate, neither of which is secret. For signing in, the file calls `aws eks get-token`, which needs no right.
 
 ## The workload's identity
 
@@ -74,8 +78,7 @@ Identity. The AWS SDKs pick it up by themselves; the service account needs no an
 writes and deletes objects in `backend_storage` and can do nothing else. It cannot remove old versions, which
 stay for 30 days.
 
-**Whoever may make pods in that namespace can use this identity.** Give the workload a namespace of its own
-rather than `default`.
+**Whoever may make pods in that namespace can use this identity**, every one of `deployers` included.
 
 ## Load balancers and volumes
 
@@ -89,8 +92,8 @@ rather than `default`.
       service.beta.kubernetes.io/aws-load-balancer-subnets: subnet-0abc, subnet-0def
   ```
 
-  For an `Ingress`, in the `IngressClassParams`: `scheme: internal` and `subnets.ids`.
-- **Volumes** need a `StorageClass` of your own with the provisioner `ebs.csi.eks.amazonaws.com`. Set the
+  For an `Ingress`, in the `IngressClassParams`, which the platform team makes: `scheme: internal` and `subnets.ids`.
+- **Volumes** need a `StorageClass`, which the platform team makes, with the provisioner `ebs.csi.eks.amazonaws.com`. Set the
   parameter `encrypted: "true"`: while `encryption_at_rest` is `required`, AWS refuses a request for an
   unencrypted volume. Nodes' own disks are always encrypted.
 - Load balancers, volumes and nodes do not carry the boundary's tags: AWS's policies for Auto Mode do not
@@ -118,8 +121,9 @@ use, move the workload, then [remove the first](#removing-it).
 |---|---|
 | `kubernetes_version`, raised | upgraded in place. Nodes are replaced and pods move, as above |
 | `kubernetes_version`, taken out | nothing |
-| `namespace`, `service_account` | the identity moves. The old workload loses its access to the bucket. Restart the new one's pods, which get it only when they start. The bucket and its data stay |
+| `namespace`, `service_account` | the identity moves. The old workload loses its access to the bucket. Restart the new one's pods, which get it only when they start. The bucket and its data stay. Deployers can deploy into the new namespace only |
 | `api_clients` | takes effect at once, nothing restarts |
+| `deployers` | the same. Add at the end of the list: moving a role within it can fail with `already in use`. Run again then |
 | the boundary's subnets | changed in place, inside the same VPC |
 
 The cluster's addresses for Kubernetes services are AWS's choice, from `10.100.0.0/16` or `172.20.0.0/16`,
@@ -128,7 +132,7 @@ and cannot be changed. Pods cannot reach a company network that uses the same ra
 ## Removing it
 
 The cluster has deletion protection, so a run that removes it fails. **That failed run has already taken
-away the workload's identity and the deploy role's access.** Put the use back and run again: both return.
+away the workload's identity and everyone's access.** Put the use back and run again: both return.
 
 1. In the cluster, delete every `Service` of type `LoadBalancer` and every `Ingress`, then every
    `PersistentVolumeClaim` whose data you no longer need. Wait until the load balancers and volumes are gone.
@@ -163,4 +167,7 @@ a real account:
   encrypted volumes the encryption, where the guardrails look for them.
 - that Auto Mode works in shared subnets as it does in a VPC of the account's own, load balancers included
 - that EKS sends the account's ID when it takes on the cluster's role, which the role's trust asks for
-- that EKS lets `factory-deploy` make the access entry for itself
+- that EKS lets `factory-deploy` make access entries, one for itself included. No guardrail names that action.
+- what `AmazonEKSEditPolicy` allows, which is partly from memory
+- that a deployer whose role is deleted and made again must be taken out of `deployers` and put back, since
+  EKS remembers the old role, as its documentation says
