@@ -60,9 +60,10 @@ You need both a way in and access.
 - A deployer cannot make namespaces, storage classes or ingress classes. The platform team makes those, once
   ([how it gets in](#how-the-platform-team-gets-in)). `default` is there from the start, so with it you can
   deploy at once.
-- **The pipeline has no access to the cluster.** It makes the cluster and needs no way into it. EKS could also
-  make whoever creates the cluster its administrator. That is off: no resource would show it, and it cannot be
-  changed later.
+- **The pipeline gets no access entry in the cluster.** It makes the cluster and needs no way into it. EKS
+  could also make whoever creates the cluster its administrator. That is off: no resource would show it, and
+  it cannot be changed later. Its role could still add an entry for itself through AWS's API, so whoever
+  controls the pipeline can reach the cluster.
 - Terraform leaves access entries that others add alone. They go with the cluster.
 
 ### How the platform team gets in
