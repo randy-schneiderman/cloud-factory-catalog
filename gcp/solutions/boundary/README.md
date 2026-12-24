@@ -29,10 +29,21 @@ them on.
 - Private, in the boundary's region, with versioning and 30 days of soft delete.
 - The deploy identity has `roles/storage.objectUser` on it. It can delete objects, which writing and
   unlocking state need, and old versions too. Soft delete keeps all of them for 30 days.
+- Google gives what is in a new bucket to everyone with `roles/viewer` on the project, through the
+  roles `storage.legacyBucketReader` and `storage.legacyObjectReader` on the bucket. Both are left
+  with nobody, also on a bucket made before, and before the deploy identity is granted. So **the
+  people the factory gives read access cannot read the state.** This takes a binding, which also
+  removes anyone added to these two roles by hand.
+- The owners and editors of the project keep their "legacy" owner roles on the bucket. The factory
+  gives nobody `roles/editor`.
+- The deploy identity needs neither of the two roles. `roles/storage.objectUser` lets it list, read,
+  write and delete objects, which is what Terraform's `gcs` backend does, and it holds no basic role,
+  so it never had them.
 - No rule deletes old versions, so they add up. They are small.
 - A plan that would destroy the bucket stops (`prevent_destroy`). Taking the whole module out of the
   root is not stopped by that, but Google refuses to delete a bucket that still holds objects.
-- Whoever may read the project's storage may be able to read the state, which can hold secrets.
+- Whoever holds a role on the whole project that reads objects can read the state, which can hold
+  secrets.
 
 ## Who can sign in
 
@@ -174,5 +185,9 @@ The tests use a simulated provider. Known from documentation, secondary sources 
 - GitHub's subject format, and the sign-in as a whole.
 - That a new service account can be used at once in grants and in the deny policy. If one fails
   because the account does not exist, apply again.
+- What the "legacy" roles of a new bucket hold, that a binding with no member removes a role, and
+  that Terraform's `gcs` backend needs no permission on the bucket itself. The real provider was run
+  against a local stand-in for Google's APIs, on a bucket that had the roles: nothing was replaced,
+  and a second plan was empty.
 - That the bucket's soft delete can't be got around with `storage.objectUser`.
 - Everything under "Known limits", "Before the first run" and "Changing and deleting".

@@ -22,6 +22,7 @@ locals {
       google_storage_bucket.state.id,
       google_storage_bucket_iam_member.state.id,
     ],
+    values(google_storage_bucket_iam_binding.state_no_legacy_readers)[*].id,
     values(google_project_iam_member.deploy)[*].id,
     values(google_compute_subnetwork_iam_member.deploy)[*].id,
   )
@@ -45,6 +46,7 @@ resource "terraform_data" "applied" {
     google_project_iam_member.storage,
     google_service_account_iam_member.trust,
     google_storage_bucket.state,
+    google_storage_bucket_iam_binding.state_no_legacy_readers,
     google_storage_bucket_iam_member.state,
   ]
 }

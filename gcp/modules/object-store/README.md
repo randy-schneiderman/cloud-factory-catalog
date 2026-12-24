@@ -18,6 +18,13 @@ Outputs: `bucket` (the name) and `url` (`gs://<name>`).
 - Unfinished multipart uploads are stopped after 7 days.
 - A bucket that holds objects is not destroyed. An empty one can be.
 - It grants nobody access to the bucket. The item that uses it does.
+- **The project's viewers cannot read what is in it.** Google gives a new bucket's content to
+  everyone with `roles/viewer` on the project, through the roles `storage.legacyBucketReader` and
+  `storage.legacyObjectReader` on the bucket. Both are left with nobody, also on a bucket made
+  before, and the outputs wait for that. This takes a binding, the only one in the catalog: it also
+  removes anyone added to these two roles by hand.
+- The owners and editors of the project keep their "legacy" owner roles on the bucket, so they can
+  still read and change what is in it. The factory gives nobody `roles/editor`.
 - It enables the Storage API and leaves it on at destroy.
 - Reading storage always needs sign-in, but the bucket is not limited to the company network:
   teams and pipelines load data from outside it.
@@ -28,6 +35,9 @@ from asking for the same name. The name must be lower-case letters, digits and h
 
 Not proven live:
 
+- What the "legacy" roles of a new bucket hold, and that a binding with no member removes a role.
+  The real provider was run against a local stand-in for Google's APIs, on a bucket that had the
+  roles: nothing was replaced, and a second plan was empty.
 - Bucket names are unique worldwide. If someone else holds the name, the apply fails; no other
   suffix is tried.
 - The Storage API is used right after it is enabled. Google may not see that at once, so a first

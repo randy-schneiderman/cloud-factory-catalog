@@ -244,6 +244,17 @@ run "roles" {
   }
 }
 
+# roles/viewer on the project would otherwise read the state, which can hold secrets.
+run "state_viewers_get_nothing" {
+  assert {
+    condition = toset([for grant in google_storage_bucket_iam_binding.state_no_legacy_readers : "${grant.bucket} ${grant.role} ${length(grant.members)} ${length(grant.condition)}"]) == toset([
+      "acme-orders-dev-tfstate roles/storage.legacyBucketReader 0 0",
+      "acme-orders-dev-tfstate roles/storage.legacyObjectReader 0 0",
+    ])
+    error_message = "both legacy reader roles of the state bucket must be left with nobody"
+  }
+}
+
 run "grants" {
   assert {
     condition = (google_project_iam_member.grants.role == "roles/resourcemanager.projectIamAdmin" &&

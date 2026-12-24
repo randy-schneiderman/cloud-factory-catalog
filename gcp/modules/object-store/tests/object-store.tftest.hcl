@@ -60,6 +60,19 @@ run "private_bucket" {
   }
 }
 
+# Google gives what is in a new bucket to everyone with roles/viewer on the project.
+run "viewers_get_nothing" {
+  command = plan
+
+  assert {
+    condition = toset([for grant in google_storage_bucket_iam_binding.no_legacy_readers : "${grant.bucket} ${grant.role} ${length(grant.members)} ${length(grant.condition)}"]) == toset([
+      "acme-orders-dev-docs-6c353f roles/storage.legacyBucketReader 0 0",
+      "acme-orders-dev-docs-6c353f roles/storage.legacyObjectReader 0 0",
+    ])
+    error_message = "both legacy reader roles of this bucket must be left with nobody"
+  }
+}
+
 # The two rules every bucket has.
 run "tidies_up" {
   command = plan

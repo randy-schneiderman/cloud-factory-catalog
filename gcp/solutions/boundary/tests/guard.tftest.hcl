@@ -70,6 +70,34 @@ run "state_grant_missing" {
   }
 }
 
+run "bucket_readers_left" {
+  state_key = "bucket_readers_left"
+
+  override_resource {
+    target = google_storage_bucket_iam_binding.state_no_legacy_readers["roles/storage.legacyBucketReader"]
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on while viewers may see into the state bucket"
+  }
+}
+
+run "object_readers_left" {
+  state_key = "object_readers_left"
+
+  override_resource {
+    target = google_storage_bucket_iam_binding.state_no_legacy_readers["roles/storage.legacyObjectReader"]
+    values = { id = "" }
+  }
+
+  assert {
+    condition     = output.state == null && output.deploy_identity == null
+    error_message = "the boundary must not be handed on while viewers may read the state"
+  }
+}
+
 run "trust_missing" {
   state_key = "trust_missing"
 

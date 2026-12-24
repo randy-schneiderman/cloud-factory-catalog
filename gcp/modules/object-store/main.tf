@@ -90,3 +90,14 @@ resource "google_storage_bucket" "this" {
 
   depends_on = [google_project_service.this]
 }
+
+# Google gives what is in a new bucket to everyone with roles/viewer on the project, through these
+# two "legacy" roles. A binding with no member takes that away. It is the one binding the catalog
+# uses: it replaces whoever else holds these two roles, and the factory grants neither.
+resource "google_storage_bucket_iam_binding" "no_legacy_readers" {
+  for_each = toset(["roles/storage.legacyBucketReader", "roles/storage.legacyObjectReader"])
+
+  bucket  = google_storage_bucket.this.name
+  role    = each.value
+  members = []
+}

@@ -1,2 +1,8 @@
 # In a new project a bucket can be made only once the API is on.
 depends_on: {google_storage_bucket.this: [google_project_service.this]}
+# Every resource and module call: one more grant would give someone what is in the bucket.
+resources:
+  - module.bucket_name
+  - google_project_service.this
+  - google_storage_bucket.this
+  - google_storage_bucket_iam_binding.no_legacy_readers
