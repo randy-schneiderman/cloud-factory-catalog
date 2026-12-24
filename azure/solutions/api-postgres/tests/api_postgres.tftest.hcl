@@ -4,6 +4,9 @@ mock_provider "azurerm" {
   source = "../../mocks"
 }
 
+# Without this the wait for the grant would really be waited.
+mock_provider "time" {}
+
 variables {
   context = {
     boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "33333333-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
@@ -49,6 +52,11 @@ run "sign_in" {
     condition     = azurerm_resource_group.this.name == "acme-orders-dev-api" && azurerm_resource_group.this.location == "eastus" && azurerm_resource_group.this.tags == tomap({ app = "orders" })
     error_message = "the group must follow the naming pattern and carry the tags"
   }
+
+  assert {
+    condition     = length(time_sleep.pull_right) == 0
+    error_message = "without a grant there is nothing to wait for"
+  }
 }
 
 # Every setting with a value that is no default. What reaches the modules is for tests/wiring.yaml.
@@ -78,6 +86,17 @@ run "wiring" {
     condition     = azurerm_resource_group.this.name == "acme-orders-dev-one" && local.environment.DATABASE_USER == "acme-orders-dev-one"
     error_message = "name must keep two uses apart"
   }
+
+  assert {
+    condition     = length(time_sleep.pull_right) == 1 && time_sleep.pull_right[0].create_duration == "2m"
+    error_message = "a new grant of AcrPull takes minutes to work, so the app waits for it"
+  }
+
+  # A change of either makes the grant anew, and only that makes the wait anew.
+  assert {
+    condition     = time_sleep.pull_right[0].triggers == tomap({ scope = var.registry, principal_id = "88888888-8888-8888-8888-888888888888" })
+    error_message = "the wait must be waited again whenever the grant is changed"
+  }
 }
 
 # The deploy identity can grant nothing there. Azure can add a hash to a registry's host name.
@@ -90,6 +109,50 @@ run "registry_elsewhere" {
   assert {
     condition     = local.registry_is_in == false && local.image_host == "acmeimages-a1b2c3.azurecr.io"
     error_message = "the registry's owner grants the role on a registry in another subscription"
+  }
+
+  assert {
+    condition     = length(time_sleep.pull_right) == 0
+    error_message = "where the item grants nothing it must not wait"
+  }
+}
+
+# Azure's IDs are the same in either case, so this registry is in the boundary's subscription.
+run "registry_upper_case" {
+  variables {
+    context = {
+      boundary = { cloud = "azure", id = "acme-orders-dev", cloud_id = "AbCdEf00-3333-3333-3333-333333333333", app = "orders", env = "dev", region = "eastus" }
+      naming   = { pattern = "acme-orders-dev-{resource}" }
+      tags     = {}
+      network = {
+        id = "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev"
+        subnets = [
+          "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/apps",
+          "/subscriptions/33333333-3333-3333-3333-333333333333/resourceGroups/network/providers/Microsoft.Network/virtualNetworks/shared-dev/subnets/containers",
+        ]
+      }
+    }
+    image    = "acmeorders.azurecr.io/orders:2"
+    registry = "/subscriptions/ABCDEF00-3333-3333-3333-333333333333/resourceGroups/images/providers/Microsoft.ContainerRegistry/registries/acmeOrders"
+  }
+
+  assert {
+    condition     = local.registry_is_in == true && length(time_sleep.pull_right) == 1
+    error_message = "the case of the subscription ID must not matter"
+  }
+}
+
+# The first release where the registry's owner grants the role: a public image makes the identity.
+run "public_first_release" {
+  variables {
+    image       = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
+    port        = 80
+    health_path = "/"
+  }
+
+  assert {
+    condition     = output.service_identity == "88888888-8888-8888-8888-888888888888" && local.registry_is_in == false && length(time_sleep.pull_right) == 0
+    error_message = "a public image must be taken as it is, and the identity given out for the grant"
   }
 }
 

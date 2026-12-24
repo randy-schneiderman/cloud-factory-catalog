@@ -82,6 +82,21 @@ module "postgres" {
   private_dns_zones = var.private_dns_zones
 }
 
+# A new grant of AcrPull takes minutes to work, and an app that fails to pull its image is not made.
+resource "time_sleep" "pull_right" {
+  count = local.registry_is_in ? 1 : 0
+
+  create_duration = "2m"
+
+  # What makes the grant anew makes the wait anew.
+  triggers = {
+    scope        = var.registry
+    principal_id = module.identity.principal_id
+  }
+
+  depends_on = [module.identity]
+}
+
 # It gets the database's name only once the app can sign in there, so the app starts last.
 module "service" {
   source = "../../modules/container-service"
@@ -100,5 +115,5 @@ module "service" {
   network_id      = var.context.network.id
 
   # The app cannot start before its identity may pull the image.
-  depends_on = [module.identity]
+  depends_on = [module.identity, time_sleep.pull_right]
 }

@@ -67,7 +67,23 @@ network.
 - Names follow the naming pattern in lower case, with double hyphens made single. The app's is cut to 32
   characters.
 
+## Releases that fail
+
+- A **first** deployment that fails half-way leaves an app that is not in Terraform's state. Every later run stops
+  at "already exists" until someone who may delete it has run `az containerapp delete`.
+- A **later** release that cannot pull its image leaves the old revision serving, and the next run says "no
+  changes": release a new tag or digest.
+- **A green run does not show that the new version serves.** Compare the app's `latestRevisionName` with its
+  `latestReadyRevisionName` (`az containerapp show`), or look at `az containerapp revision list`.
+- A new grant of `AcrPull` takes minutes to work: who calls the module waits between the grant and the module.
+
+From documentation or memory only.
+
 ## Logs
+
+**Who can watch them:** `Reader` cannot open the live stream. That takes a role such as
+`Container Apps Operator` (from a web search, not tried). With `Reader` one sees the app, its revisions and their
+health, and its metrics, not what it writes.
 
 The app's output goes to Azure Monitor, which **keeps nothing until a diagnostic setting on the environment
 says where to**. The deploy identity may not make one. The platform team does, by hand or with a company

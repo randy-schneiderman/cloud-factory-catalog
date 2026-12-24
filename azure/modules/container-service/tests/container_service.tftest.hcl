@@ -106,6 +106,16 @@ run "app" {
     condition     = one(one(azurerm_container_app.this.template[0].container).startup_probe).interval_seconds * one(one(azurerm_container_app.this.template[0].container).startup_probe).failure_count_threshold == 240 && length(one(azurerm_container_app.this.template[0].container).readiness_probe) == 1 && length(one(azurerm_container_app.this.template[0].container).liveness_probe) == 1
     error_message = "the app must have four minutes to start, and be checked after that"
   }
+
+  assert {
+    condition     = one(azurerm_container_app.this.template).min_replicas == 0 && one(azurerm_container_app.this.template).max_replicas == 10
+    error_message = "the app must run no copy without requests, and at most 10"
+  }
+
+  assert {
+    condition     = one(one(azurerm_container_app.this.template[0].container).startup_probe).timeout == 5 && one(one(azurerm_container_app.this.template[0].container).liveness_probe).failure_count_threshold == 3
+    error_message = "a first answer may take 5 seconds, and three failed checks in a row restart the app"
+  }
 }
 
 run "tags" {

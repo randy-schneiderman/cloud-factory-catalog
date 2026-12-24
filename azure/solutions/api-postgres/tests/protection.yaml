@@ -5,9 +5,11 @@ resources:
   - module.identity
   - module.postgres
   - module.service
+  - time_sleep.pull_right
 # The app cannot start before its identity may pull the image.
 depends_on:
-  module.service: [module.identity]
+  time_sleep.pull_right: [module.identity]
+  module.service: [module.identity, time_sleep.pull_right]
 refusals:
   - set: {high_availability: true}
     says: ["high_availability", "needs size medium or large"]

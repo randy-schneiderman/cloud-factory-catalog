@@ -67,7 +67,8 @@ With the access token of its managed identity as the password:
 1. Get a token for the scope `https://ossrdbms-aad.database.windows.net/.default`. Azure's client libraries do
    it, as in `DefaultAzureCredential`, once they know the identity's client ID.
 2. Connect to `host`, port 5432, with the identity's name as the user, the token as the password, and
-   `sslmode=verify-full` with the system's root certificates, or at least `sslmode=require`.
+   `sslmode=verify-full`, which checks the server's certificate and name. The client needs the roots
+   `DigiCert Global Root G2` and `Microsoft RSA Root Certificate Authority 2017` (by Microsoft's documentation).
 3. **Ask the library for the token before every new connection.** A token runs out, after some hours at most.
    Connections that are already open stay open. A pool needs a hook for this, not a fixed password.
 
@@ -88,15 +89,17 @@ databases alone. The app's further databases are not in Terraform either.
 What the run deletes before it stops:
 
 - the app and all that belongs to it, `url` included
-- the database's private address, its administrator and the app's identity. The server's settings go back to
-  Azure's defaults
+- the database's private address, its administrator and the identity's other grants. The server's settings go
+  back to Azure's defaults
 
-The server, its data and the resource group stay. **Nobody can reach the server or sign in to it then.** Every
+The server, its data, the resource group and **the app's identity** stay: the server depends on `admin`, so
+Terraform deletes it before the identity, and goes no further when that is refused. **Nobody can reach the server or sign in to it then.** Every
 later run of the team's pipeline fails at the same place, until the item is back or the removal is finished.
 
 **It was a mistake?** Put the item back and run the pipeline. It makes the rest anew. The app gets a new
-address and a new identity of the same name. Whether PostgreSQL lets the new one use the old one's tables is
-not proven live: the platform team may have to give them to it.
+address and signs in as the same identity, so it finds its tables as before: PostgreSQL ties its users to the
+identity's object ID. That the data is usable again after the administrator was removed and added is not proven
+live.
 
 ### Removing it on purpose
 
@@ -120,7 +123,7 @@ platform team at once: Microsoft keeps the backups of a deleted server for five 
 restore it, without a guarantee.
 
 Tried with the real provider against a stand-in for Azure that refuses to delete the server: the refused change
-of name, the run that stops and what it deletes, a second such run, putting the item back, the run after the
+of name, the run that stops and what it deletes (the identity is kept), a second such run, putting the item back, the run after the
 refusal is lifted, and a server that was deleted by hand. The policies themselves, the exemptions and step 2
 were not tried.
 
@@ -134,7 +137,7 @@ only:
 - that the administrator may make tables in `postgres`. By Microsoft's documentation the schema `public` belongs
   to the administrators' role
 - that Azure refuses a standby for `small`, and which regions have the sizes and zones
-- the token's lifetime, and which root certificate the server's chain ends in
+- the token's lifetime, and which root certificates the server's chain ends in
 - that the account's policies refuse the deletion, and exemptions lift it
 - that Azure accepts the two log settings. Its documentation lists both, with these values, as changeable
   without a restart

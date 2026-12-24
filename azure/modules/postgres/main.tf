@@ -46,6 +46,11 @@ resource "azurerm_postgresql_flexible_server" "this" {
   # Copies in the paired region could be outside allowed_regions.
   geo_redundant_backup_enabled = false
 
+  # So that the server is deleted before the identity that signs in to it. When the account's policy
+  # refuses that, the run stops with the identity kept. PostgreSQL ties its users to the identity's
+  # object ID, so a new identity of the same name might not get at the data.
+  depends_on = [var.admin]
+
   dynamic "high_availability" {
     for_each = var.high_availability ? ["ZoneRedundant"] : []
     content {

@@ -5,18 +5,18 @@ version: 0.1.0
 fits: A container API with a managed Postgres database. Anyone on the company network can call it, without signing in. May need a public_ip exception until it is tried live
 needs_network: true
 notes:
-  - "Taking this item out needs the platform team, so ask them first. The run deletes the app and its url, then fails at the database server, with the data safe. The platform team makes a last copy and exempts that server from the policies; then run the pipeline again."
-  - "The app signs in to the database without a password. For every new connection, get an Entra token with the scope https://ossrdbms-aad.database.windows.net/.default and use it as the password; it runs out after some hours at most."
-  - "The app receives DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID (Azure's libraries use it). Do not set these in variables, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or CONTAINER_APP_ names: the plan fails."
-  - "A failed query's statement is not in the database's log. The driver returns the error to the app, which logs what it needs, without private data. The first line of an error is in the log and can quote a bad value, so use bound parameters."
-  - "Only this app can sign in to the database. It starts empty, so the app makes its own tables. Try again if the first sign-in is refused: a new identity can take minutes to be known."
-  - "Everyone on the company network can call the API over HTTPS, without signing in; nobody on the internet can. The app must check its callers itself."
-  - "The app must listen on port and answer health_path within four minutes of starting. Later, three failed checks in a row restart it, so that path must not fail because the database is away. With no requests no copy runs, so the first one waits for a start."
-  - "The image must be built for linux/amd64. For one in a private Azure container registry, set registry; other private registries do not work. Give every release its own tag or digest: a new image under the same tag deploys nothing."
-  - "If registry is in another subscription, the first run makes the app's managed identity (named by the naming pattern, with this use's name) and then fails at the app. The registry's owner grants that identity AcrPull on the registry; then run the pipeline again."
+  - "Taking this item out needs the platform team: ask first. The run deletes the app and its url, then fails at the database server. Data and the app's identity are kept, so putting the item back works. To finish, the platform team copies the data and exempts the server; then run again."
+  - "Only this app can sign in, without a password: use an Entra token for the scope https://ossrdbms-aad.database.windows.net/.default as the password, a fresh one for each new connection. Check the server's certificate (sslmode=verify-full). Retry if the first sign-in is refused."
+  - "The app gets DATABASE_HOST (port 5432, TLS only), DATABASE_NAME, DATABASE_USER, DATABASE_AUTH=entra and AZURE_CLIENT_ID. Do not set these in variables, nor IDENTITY_ENDPOINT, IDENTITY_HEADER or CONTAINER_APP_ names: the plan fails."
+  - "The app is the database's administrator: it can drop everything, and serving and migrations have the same rights. The database starts empty, so the app makes its tables. At most 10 copies run at once: mind connection pools and migrations that race."
+  - "A failed query's statement is not in the database's log: log what you need, without private data. An error's first line is there and can quote a value, so use bound parameters. Anyone on the company network can call the API without signing in, so the app must check its callers."
+  - "The app must listen on port and answer health_path within four minutes of starting; three failed checks in a row restart it, so that path must not need the database. A green run doesn't show that the new version serves: check that its latestReadyRevisionName is its latestRevisionName."
+  - "Images are linux/amd64. A private one must be in an Azure container registry (set registry), reachable from app_subnet. After granting AcrPull the run waits 2 minutes. If a pull still fails, the next run says no changes: release a new tag or digest, as for every release."
+  - "If a first deployment fails half-way, later runs stop at 'already exists'. You have only Reader: ask the platform team to delete the half-made app (az containerapp delete), then run again."
+  - "Registry in another subscription: first release, without registry, a public image that answers port and health_path. Ask the registry's owner to grant AcrPull to the identity in the output service_identity. Some minutes later, release your image with registry."
   - "Each use needs its own app_subnet: at least /27, delegated to Microsoft.App/environments, used by nothing else. The network team makes it. Changing it later replaces the app and changes url."
   - "Azure may give the app a public address for outgoing traffic, which the public_ip guardrail may refuse. Then the platform team must allow an exception."
-  - "The app's logs can only be watched live until the platform team adds a diagnostic setting to its environment."
+  - "Reader shows the app's revisions, their health and metrics, but cannot open the live log stream: that takes a role such as Container Apps Operator. Logs are kept only once the platform team adds a diagnostic setting to the app's environment."
 uses: [azure/container-service@0.1.0, azure/postgres@0.1.0, azure/workload-identity@0.1.0]
 outputs: [url, database_host, database_name, service_identity]
 settings:

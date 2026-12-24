@@ -48,26 +48,71 @@ Built from [`container-service`](../../modules/container-service/README.md),
 ## A private image
 
 Set `registry`, and start `image` with the registry's login server, such as `acmeorders.azurecr.io/orders:1`.
-The app pulls as its own identity, without a password.
+The app pulls as its own identity, without a password. The registry must be reachable from `app_subnet`.
 
-- **The registry is in the boundary's subscription:** the item grants the identity `AcrPull` on it. If the
-  registry was added to an app that already runs, the first pull can come too early. The old revision goes on
-  serving. Run the pipeline again after some minutes.
-- **It is in another subscription:** the pipeline may not grant anything there. The first run makes the identity
-  and the database, then fails at the app. The registry's owner grants the role, then the pipeline runs again:
+**The registry is in the boundary's subscription:** the item grants the identity `AcrPull` on it, and waits
+2 minutes before the app, since a new grant takes minutes to work. It waits only in a run that makes or changes
+that grant.
 
-  ```sh
-  az identity show --subscription <cloud_id> --resource-group <group> --name <identity> \
-    --query principalId --output tsv
-  az role assignment create --role AcrPull --scope <registry> \
-    --assignee-object-id <the ID above> --assignee-principal-type ServicePrincipal
-  ```
+**It is in another subscription:** the pipeline may not grant anything there, and there is no identity to grant
+to before the first run. In this order no run fails:
 
-  `<group>` and `<identity>` are both the naming pattern with this use's `name` in it, such as
-  `acme-orders-dev-api`. Very long names end with a hash.
-- After a removal and a new start the identity is a new one, so the owner grants again.
+1. Release a public image, without `registry`. It must listen on `port` and answer `health_path`. Microsoft's
+   sample `mcr.microsoft.com/azuredocs/containerapps-helloworld:latest` should do with `port: 80` and
+   `health_path: /` (from memory only), and the app's subnet must reach it. It runs as the database's
+   administrator, so use only an image you trust. The database is still empty.
+2. Ask the registry's owner to grant `AcrPull` to the output `service_identity`:
+
+   ```sh
+   az role assignment create --role AcrPull --scope <registry> \
+     --assignee-object-id <service_identity> --assignee-principal-type ServicePrincipal
+   ```
+
+3. Some minutes later, release your own `image` with `registry`, and `port` and `health_path` as your app has
+   them.
+
+A removal by mistake that stopped at the database [keeps the identity](#removing-it), and so the grant. After a
+removal that was finished, the identity is a new one, and the owner grants again.
 
 These commands were not run, and no pull was tried live.
+
+## When a deployment fails
+
+- **The very first one stops half-way at the app** (an image that cannot be pulled, or that does not answer in
+  time): Azure has the app, Terraform's state has not, so every later run stops at "already exists". The team
+  has only `Reader`. The platform team deletes the half-made app, then the pipeline runs again:
+
+  ```sh
+  az containerapp list --subscription <cloud_id> --resource-group <group> --query "[].name" --output tsv
+  az containerapp delete --subscription <cloud_id> --resource-group <group> --name <app>
+  ```
+
+- **A later release could not pull its image**, for example because the grant came too late: the old revision
+  goes on serving, and the next run says "no changes". Release a new tag or digest.
+
+`<group>` is the naming pattern with this use's `name` in it, such as `acme-orders-dev-api`. Not tried live, and
+these commands were not run.
+
+## Is the new version serving?
+
+A green run does not show it. Both names must be the same:
+
+```sh
+az containerapp show --subscription <cloud_id> --resource-group <group> --name <app> \
+  --query "{latest:properties.latestRevisionName, ready:properties.latestReadyRevisionName}"
+az containerapp revision list --subscription <cloud_id> --resource-group <group> --name <app> --all \
+  --query "[].{revision:name, health:properties.healthState, state:properties.runningState}" --output table
+```
+
+`Reader` is enough for both. From memory only, and not run.
+
+## Who sees what
+
+With `Reader`, the team sees the app's settings, its revisions and their health, its metrics and Azure's activity
+log. It does **not** see what the app writes: the live log stream takes more than `Reader`, such as the role
+`Container Apps Operator` (from a web search, not tried), which the platform team would grant. Logs are kept only
+with a [diagnostic setting](../../modules/container-service/README.md#logs); then whoever can read the place it
+sends them to reads them there.
 
 ## What your app must do
 
@@ -90,6 +135,7 @@ These commands were not run, and no pull was tried live.
 
   ```python
   import os
+  import certifi
   import psycopg
   from azure.identity import DefaultAzureCredential
 
@@ -100,15 +146,23 @@ These commands were not run, and no pull was tried live.
       token = credential.get_token("https://ossrdbms-aad.database.windows.net/.default").token
       return psycopg.connect(
           host=os.environ["DATABASE_HOST"], dbname=os.environ["DATABASE_NAME"],
-          user=os.environ["DATABASE_USER"], password=token, sslmode="require")
+          user=os.environ["DATABASE_USER"], password=token,
+          # Checks the certificate and the server's name. certifi holds the roots Azure's servers need.
+          sslmode="verify-full", sslrootcert=certifi.where())
   ```
 
+  The server's certificate chains to `DigiCert Global Root G2` or `Microsoft RSA Root Certificate Authority
+  2017` (by Microsoft's documentation). Both are in `certifi`, which comes with `azure-identity`. Another client
+  needs a root certificate file with both. Not tried against a real server.
 - Try again if the first sign-in is refused: a new identity can take minutes to be known.
 - Log its own database errors, without private data: a failed query's statement is not in the server's log. The
   first line of an error is, and can quote a bad value, so use bound parameters.
   [More](../../modules/postgres/README.md#the-servers-log).
 - Make its own tables. The database is empty, and only the app can sign in to it. It is the server's
-  [administrator](../../modules/postgres/README.md#the-app-is-the-administrator).
+  [administrator](../../modules/postgres/README.md#the-app-is-the-administrator): it can drop everything, and
+  serving requests and changing tables have the same rights.
+- Expect up to 10 copies at once. Size connection pools for that, and guard migrations that run at start
+  against each other.
 
 ## Changing it later
 
@@ -116,7 +170,7 @@ These commands were not run, and no pull was tried live.
 |---|---|
 | `name` | **never change it.** It would mean new, empty resources, so the plan fails |
 | `image`, `port`, `health_path`, `variables` | starts a new revision of the app. The old one serves until the new one is healthy |
-| `registry` | starts a new revision of the app. The new registry needs the grant [first](#a-private-image) |
+| `registry` | starts a new revision of the app. In the boundary's subscription the run grants and waits 2 minutes first; elsewhere the registry needs the grant [first](#a-private-image) |
 | `size` | a new revision of the app, and a restart of the database |
 | `backup_days` | nothing restarts |
 | `high_availability` | adds or removes the standby. The database stays up |
@@ -130,8 +184,9 @@ memory.
 ## Removing it
 
 **This needs the platform team. Ask it first.** Taking the item out of the app spec deletes the app and its
-`url`, then the run fails at the database server: the account's policies refuse to delete it. The data is safe.
-The platform team makes a last copy and exempts that one server, then the pipeline runs again.
+`url`, then the run fails at the database server: the account's policies refuse to delete it. The data is safe,
+and the app's identity is kept, so after a mistake putting the item back and running again is enough. To finish
+the removal, the platform team makes a last copy and exempts that one server, then the pipeline runs again.
 [The whole order, and what to do after a mistake](../../modules/postgres/README.md#removing-it-on-purpose).
 
 Not proven live. The tests use a simulated provider; each module's README lists what is known from
