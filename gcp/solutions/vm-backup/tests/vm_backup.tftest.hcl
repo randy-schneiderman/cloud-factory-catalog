@@ -159,6 +159,12 @@ run "snapshots" {
     error_message = "snapshots are stored in the boundary's region, not in Google's default multi-region"
   }
 
+  # The provider's default_labels do not reach the snapshots a schedule makes.
+  assert {
+    condition     = google_compute_resource_policy.snapshots.snapshot_schedule_policy[0].snapshot_properties[0].labels == tomap({ app = "orders" })
+    error_message = "the snapshots must carry the boundary's tags"
+  }
+
   assert {
     condition     = google_compute_disk_resource_policy_attachment.snapshots.name == google_compute_resource_policy.snapshots.name && google_compute_disk_resource_policy_attachment.snapshots.disk == google_compute_disk.boot.name && google_compute_disk_resource_policy_attachment.snapshots.zone == "us-east1-b"
     error_message = "the snapshot schedule must be on the VM's disk"

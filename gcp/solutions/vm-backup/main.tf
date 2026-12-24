@@ -93,6 +93,8 @@ resource "google_compute_resource_policy" "snapshots" {
     # Left out, Google stores them in a multi-region, outside the boundary's regions.
     snapshot_properties {
       storage_locations = [local.region]
+      # The provider's default_labels do not reach the snapshots.
+      labels = var.context.tags
     }
   }
 
