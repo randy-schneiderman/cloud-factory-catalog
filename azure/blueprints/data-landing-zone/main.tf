@@ -191,6 +191,14 @@ resource "azurerm_role_assignment" "sql_admin" {
   role_definition_name = "Storage Blob Data Reader"
   principal_id         = var.sql_admin
   principal_type       = "ServicePrincipal"
+
+  lifecycle {
+    # As for the identities below: the deploy identity cannot grant itself a role.
+    precondition {
+      condition     = lower(var.sql_admin) != lower(data.azurerm_client_config.current.object_id)
+      error_message = "sql_admin must not name the identity that runs this, which is the deploy identity."
+    }
+  }
 }
 
 # Azure has two administrator settings, and which of them serverless SQL goes by is not proven: the
