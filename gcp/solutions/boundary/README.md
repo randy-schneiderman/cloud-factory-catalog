@@ -50,6 +50,9 @@ them on.
 The workload identity pool `github` holds one provider, `github`. It accepts a token only from
 GitHub, made for this provider, whose subject equals `deploy_subject`. No key is stored.
 
+The subject ends in `runner_environment:github-hosted`, so a job on a runner of the team's own cannot
+sign in. Such a machine could skip every check of the workflow.
+
 The full subject is longer than the 127 bytes Google allows, so the provider's condition checks it.
 Google itself sees `<repository ID>:<environment>`, and only that principal may act as the service
 account `factory-deploy`. This last grant is made after the deny policy and the two custom
@@ -189,7 +192,9 @@ The tests use a simulated provider. Known from documentation, secondary sources 
   anywhere, without GitHub. Where it is `denied`, Google refuses those keys.
 - Both conditions, on `storage.admin` and `projectIamAdmin`, and that creating and listing buckets
   still works under the first.
-- GitHub's subject format, and the sign-in as a whole.
+- GitHub's subject format, and the sign-in as a whole. GitHub's documentation lists the claim
+  `runner_environment`, but does not say that a subject may hold it. If GitHub refuses it, sign-in
+  fails; nothing opens.
 - That a new service account can be used at once in grants and in the deny policy. If one fails
   because the account does not exist, apply again.
 - What the "legacy" roles of a new bucket hold, that a binding with no member removes a role, and

@@ -77,7 +77,7 @@ refusals:
     says: ["boundary.region", "such as us-east1"]
   - set: {deploy_subject: "repo:acme/orders:environment:dev"}
     says: ["nothing left open"]
-  - set: {deploy_subject: "repo:acme@1/orders@2:environment:prod:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"}
+  - set: {deploy_subject: "repo:acme@1/orders@2:environment:prod:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"}
     says: ["boundary's own environment"]
   - set: {network: {"id": "projects/acme-network/global/networks/shared-dev", "subnets": ["projects/other/regions/us-east1/subnetworks/a"]}}
     says: ["in the project of network.id"]

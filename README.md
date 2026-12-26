@@ -339,4 +339,7 @@ the main branch:
    git push origin aws/api-postgres/v0.1.0
    ```
 
-Never move or reuse a tag.
+4. If the factory's defaults approve the item, raise its version there too, in `item_version` of
+   the factory's `src/cloud_factory/company.py`, once the tag is there.
+
+Each item has a version of its own, which need not be the factory's. Never move or reuse a tag.

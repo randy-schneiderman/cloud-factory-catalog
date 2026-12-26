@@ -47,6 +47,11 @@ After a release that changes `boundary`, run it on **every existing boundary**. 
 state bucket open to the project's viewers until then. Each run must succeed, and a viewer must then be
 unable to read the state. (`boundary`)
 
+`boundary` 0.1.1 changes the trust: only GitHub's own runners may sign in. It takes only the
+`deploy_subject` that the factory writes from 0.2.0 on, and 0.1.0 refuses that one, so upgrade both
+together. The provider's condition changes in place, and the team's deploys fail until the team uses
+the new release of the deploy workflow. (`boundary`)
+
 ## What a live test must prove
 
 Work from the top: later checks depend on earlier ones. Each line ends with the item it belongs to,
@@ -136,8 +141,8 @@ First-time setup:
   step 1. A new service account must be usable in grants and the policy at once: *if it "does not
   exist"*, apply again. (`boundary`)
 - [ ] Sign in from a GitHub workflow with the expected subject: it works. From another branch,
-  repository or environment it is refused. *If the right one is refused:* compare the token's `sub` with
-  `deploy_subject`. (`boundary`)
+  repository or environment, or a runner of one's own, it is refused. *If the right one is refused:*
+  compare the token's `sub` with `deploy_subject`. (`boundary`)
 - [ ] As the deploy identity, try each row of
   [What it may not do](solutions/boundary/README.md#what-it-may-not-do). All are refused, and turning an
   API **on** works. (`boundary`)
