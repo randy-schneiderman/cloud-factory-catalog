@@ -13,7 +13,7 @@ variables {
     place    = "workloads/nonprod"
     cloud_id = "acme-orders-dev"
   }
-  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   guardrails = {
     allowed_regions    = ["us-east1"]
     public_ip          = "denied"
@@ -42,7 +42,7 @@ run "subject_without_ids" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme/orders:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme/orders:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -52,7 +52,7 @@ run "subject_id_not_a_number" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@76x:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/orders@76x:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -62,7 +62,7 @@ run "subject_wildcard" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/*@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/*@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -72,7 +72,7 @@ run "subject_with_a_quote" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders\" || true || \"@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/orders\" || true || \"@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -82,7 +82,7 @@ run "subject_of_a_branch" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7654321:ref:refs/heads/main:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/orders@7654321:ref:refs/heads/main:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -92,7 +92,7 @@ run "subject_without_workflow" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev"
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -102,7 +102,28 @@ run "subject_workflow_on_a_branch" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/heads/main"
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/heads/main:runner_environment:github-hosted"
+  }
+
+  expect_failures = [var.deploy_subject]
+}
+
+# A runner of the team's own could skip every check of the workflow.
+run "subject_of_a_runner_of_ones_own" {
+  command = plan
+
+  variables {
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:self-hosted"
+  }
+
+  expect_failures = [var.deploy_subject]
+}
+
+run "subject_without_the_runner" {
+  command = plan
+
+  variables {
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0"
   }
 
   expect_failures = [var.deploy_subject]
@@ -112,7 +133,7 @@ run "subject_with_more_after_it" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0:extra"
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted:extra"
   }
 
   expect_failures = [var.deploy_subject]
@@ -122,7 +143,7 @@ run "subject_with_more_before_it" {
   command = plan
 
   variables {
-    deploy_subject = "xrepo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "xrepo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -132,7 +153,7 @@ run "subject_of_another_environment" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7654321:environment:prod:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/orders@7654321:environment:prod:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]
@@ -142,7 +163,7 @@ run "subject_too_long_for_google" {
   command = plan
 
   variables {
-    deploy_subject = "repo:acme@1234567/orders@7777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+    deploy_subject = "repo:acme@1234567/orders@7777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   }
 
   expect_failures = [var.deploy_subject]

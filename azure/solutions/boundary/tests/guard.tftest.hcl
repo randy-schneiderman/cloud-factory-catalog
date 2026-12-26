@@ -16,7 +16,7 @@ variables {
     place    = "workloads/nonprod"
     cloud_id = "33333333-3333-3333-3333-333333333333"
   }
-  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   guardrails = {
     allowed_regions    = ["eastus"]
     public_ip          = "denied"

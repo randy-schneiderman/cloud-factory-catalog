@@ -36,7 +36,7 @@ variables {
     place    = "workloads/nonprod"
     cloud_id = "acme-orders-dev"
   }
-  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0"
+  deploy_subject = "repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted"
   guardrails = {
     allowed_regions    = ["us-east1"]
     public_ip          = "denied"
@@ -178,7 +178,7 @@ run "trust" {
   }
 
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.sub == \"repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.1.0\""
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.sub == \"repo:acme@1234567/orders@7654321:environment:dev:job_workflow_ref:acme/cloud-factory/.github/workflows/app-deploy.yml@refs/tags/v0.2.0:runner_environment:github-hosted\""
     error_message = "the token's subject must equal deploy_subject"
   }
 

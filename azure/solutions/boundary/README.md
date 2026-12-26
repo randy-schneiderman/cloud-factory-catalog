@@ -119,6 +119,9 @@ the state**. An item gives its workloads data roles on its own storage only.
 The identity has one federated credential. It accepts a token only from GitHub, made for
 `api://AzureADTokenExchange`, whose subject equals `deploy_subject`. There is no key.
 
+The subject ends in `runner_environment:github-hosted`, so a job on a runner of the team's own cannot sign
+in. Such a machine could skip every check of the workflow.
+
 ## What the deploy identity may do
 
 Four roles, all on this subscription only:
@@ -258,6 +261,24 @@ There is one, `github`.
 
 A tenant holds at most 5,000 custom roles, and each boundary makes three, so about 1,600 boundaries.
 
+### From 0.1.0 to 0.1.1
+
+0.1.1 takes only a `deploy_subject` that ends in `:runner_environment:github-hosted`, and 0.1.0 refuses it.
+The factory writes that ending from 0.2.0 on. **So upgrade the factory and this item together**: with only
+one of them the plan stops, and nothing changes.
+
+**The upgrade changes the trust.** The role `factory-deploy-<boundary.id>` and the lock are replaced, in the
+order above, and the team's deploys pause until the apply has succeeded and the team uses the new release of
+the deploy workflow.
+
+- The two rules above hold here too: only after the last boundary apply succeeded, and look for a leftover
+  role first.
+- The plan changes `azurerm_federated_identity_credential.github` and replaces
+  `azurerm_role_assignment.deploy`, `azurerm_management_lock.factory`, `time_sleep.role_removed` and
+  `terraform_data.trusted`. Look twice if it deletes or replaces anything else.
+- The team's repository must send the claim `runner_environment` in its subject too. Without it sign-in
+  fails.
+
 ## A run that stopped half way
 
 Terraform records the lock about two minutes after Azure made it, and the role only after waiting for
@@ -303,7 +324,8 @@ From Microsoft's documentation, not from a real tenant:
   If the run fails on it, apply again
 - that the exclusions stop everything in the table, and what Azure's own roles hold. Microsoft can change
   those at any time
-- GitHub's subject format
+- GitHub's subject format. Its documentation lists the claim `runner_environment`, but does not say that a
+  subject may hold it. If GitHub refuses it, sign-in fails; nothing opens
 
 From memory only: what can be switched off through the storage endpoint, that a signed link lasts seven
 days at most, and what is said about gateways, DNS zones, Defender, budgets and copies of disks.

@@ -26,8 +26,8 @@ variable "deploy_subject" {
   type        = string
 
   validation {
-    condition     = can(regex("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:environment:[a-z]([a-z0-9-]*[a-z0-9])?:job_workflow_ref:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$", var.deploy_subject))
-    error_message = "deploy_subject must be repo:<owner>@<id>/<repository>@<id>:environment:<env>:job_workflow_ref:<owner>/<repository>/.github/workflows/<file>.yml@refs/tags/v<x.y.z>, with nothing left open."
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:environment:[a-z]([a-z0-9-]*[a-z0-9])?:job_workflow_ref:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/[A-Za-z0-9_.-]+\\.ya?ml@refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+:runner_environment:github-hosted$", var.deploy_subject))
+    error_message = "deploy_subject must be repo:<owner>@<id>/<repository>@<id>:environment:<env>:job_workflow_ref:<owner>/<repository>/.github/workflows/<file>.yml@refs/tags/v<x.y.z>:runner_environment:github-hosted, with nothing left open."
   }
 
   validation {

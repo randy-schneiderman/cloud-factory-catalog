@@ -68,6 +68,13 @@ az provider register --subscription <cloud_id> --namespace <namespace> --wait
 
 An item that uses another service needs it added to that list, in the factory repo.
 
+### Upgrade `boundary` to 0.1.1
+
+It changes the trust: only GitHub's own runners may sign in from now on. So in every boundary the deploy
+identity's role and the lock are replaced, and **the team's deploys pause**, as with any new
+`deploy_subject`. Follow the steps [below](#change-what-is-under-the-lock), and upgrade the factory to 0.2.0
+in the same change. [More](solutions/boundary/README.md#from-010-to-011).
+
 ### Change what is under the lock
 
 `boundary` puts the read-only lock `factory` on the group `factory-<boundary.id>`. **Nobody has to lift it by
@@ -184,7 +191,8 @@ subscription or a definition is not found, apply again.
   `factory-audit` in that same run. *If it fails because the service is not registered:* apply
   `boundary` again. (`boundary`)
 - [ ] With the lock on, signing in through the federated credential, and reading, writing and leasing
-  state with Entra ID, work. GitHub's subject has the expected format. (`boundary`)
+  state with Entra ID, work. GitHub's subject has the expected format, with
+  `runner_environment` in it. From a runner of one's own, sign-in is refused. (`boundary`)
 - [ ] The `not_actions` stop all that [the table](solutions/boundary/README.md#what-it-may-not-do) says.
   Azure's own roles can change at any time. (`boundary`)
 - [ ] A deleted or overwritten state blob, and the deleted state container, come back by the

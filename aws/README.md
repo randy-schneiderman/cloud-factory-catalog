@@ -97,7 +97,7 @@ Everything later runs as the role that `boundary` makes.
 - [ ] AWS accepts `factory-permissions-boundary`, and `boundary` finishes and hands on both outputs.
   (`boundary`)
 - [ ] A GitHub workflow with the expected `deploy_subject` signs in. Another branch, repository or
-  environment is refused. (`boundary`)
+  environment, or a runner of one's own, is refused. (`boundary`)
 - [ ] As `factory-deploy`, try each row of
   [what it cannot do](solutions/boundary/README.md#what-the-deploy-identity-can-and-cannot-do): all
   are refused. Making a role without the boundary is refused, and with it works. Joining a shared
